@@ -1,0 +1,72 @@
+package com.lesco.webui;
+
+import java.util.List;
+import java.util.logging.Level;
+
+import org.adempiere.webui.editor.IEditorConfiguration;
+import org.adempiere.webui.editor.WEditor;
+import org.adempiere.webui.editor.WStringEditor;
+import org.adempiere.webui.factory.IEditorFactory;
+import org.compiere.model.GridField;
+import org.compiere.model.GridTab;
+import org.compiere.util.CLogger;
+import org.compiere.util.DisplayType;
+
+import com.lesco.displaytype.LescoDisplayTypeFactory;
+import com.lesco.webui.editor.ReferenceTypeParts;
+import com.lesco.webui.editor.WBillInstalmentSubmitEditor;
+import com.lesco.webui.editor.WPart1DropdownEditor;
+import com.lesco.webui.editor.WReferenceTypeEditor;
+
+/**
+ * Editor factory for LESCO editors. Answers ONLY for ReferenceType (10001664), the whitelisted buttons and
+ * the Batch field of the Customer Services Queue; returns null otherwise so the normal factory chain continues.
+ * Registered with service.ranking=100 (DefaultEditorFactory = 0 and never returns null).
+ */
+public class LescoEditorFactory implements IEditorFactory {
+
+	private static final CLogger log = CLogger.getCLogger(LescoEditorFactory.class);
+	private static final int WINDOW_CS_QUEUE = 1000393;
+	private static final String COLUMN_QUEUE_BATCH = "BATCH_NO";
+	/** Finalized Customer Service Transactions: filter column BATCH, same reference table (BATCHES_LISTVIEW) */
+	private static final int WINDOW_CS_FQUEUE = 1000420;
+	private static final String COLUMN_FQUEUE_BATCH = "BATCH";
+
+	/** the batch filter fields that show the batch number as stored ("01", "02", ...) */
+	private static boolean isBatchFilter(GridField f) {
+		return (f.getAD_Window_ID() == WINDOW_CS_QUEUE && COLUMN_QUEUE_BATCH.equalsIgnoreCase(f.getColumnName()))
+				|| (f.getAD_Window_ID() == WINDOW_CS_FQUEUE && COLUMN_FQUEUE_BATCH.equalsIgnoreCase(f.getColumnName()));
+	}
+
+	@Override
+	public WEditor getEditor(GridTab gridTab, GridField gridField, boolean tableEditor) {
+		return getEditor(gridTab, gridField, tableEditor, null);
+	}
+
+	@Override
+	public WEditor getEditor(GridTab gridTab, GridField gridField, boolean tableEditor,
+			IEditorConfiguration editorConfiguration) {
+		// whitelisted buttons only (Bill Installment Submit, CP-52 Submit / Calculate Adjustment); every other button -> null (standard editor)
+		if (gridField != null && !tableEditor && gridField.getDisplayType() == DisplayType.Button
+				&& WBillInstalmentSubmitEditor.accepts(gridField))
+			return new WBillInstalmentSubmitEditor(gridField, tableEditor, editorConfiguration);
+		// Customer Services Queue / Finalized filter, Batch: show the batch number as stored ("01"), in order; value = key
+		if (gridField != null && isBatchFilter(gridField)) {
+			List<WPart1DropdownEditor.Item> items = ReferenceTypeParts.rawTableItems(gridField);
+			return items == null ? null
+					: new WPart1DropdownEditor(gridField, items, tableEditor, editorConfiguration).asIntegerValue();
+		}
+		if (gridField == null || gridField.getDisplayType() != LescoDisplayTypeFactory.REFERENCE_TYPE)
+			return null;
+		try {
+			List<GridField> parts = ReferenceTypeParts.resolve(gridField);
+			if (parts != null)
+				return new WReferenceTypeEditor(gridField, parts, tableEditor, editorConfiguration);
+		} catch (Exception e) {
+			log.log(Level.WARNING, "ReferenceType editor failed for " + gridField.getColumnName()
+					+ " - falling back to text editor", e);
+		}
+		// fallback: plain editable text editor (NOT the read-only WUnknownEditor)
+		return new WStringEditor(gridField, tableEditor, editorConfiguration);
+	}
+}

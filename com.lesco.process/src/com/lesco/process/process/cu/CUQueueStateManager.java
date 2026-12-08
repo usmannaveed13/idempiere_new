@@ -1,0 +1,279 @@
+package com.lesco.process.process.cu;
+
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.logging.Level;
+
+import org.adempiere.exceptions.AdempiereException;
+import org.compiere.model.MTable;
+import org.compiere.process.SvrProcess;
+import org.compiere.util.DB;
+
+import com.lesco.process.process.cm.ErrorDescription;
+import com.lesco.process.process.cm.pbl_cls_Document;
+import com.lesco.process.process.cs.CSPanelFilterButton;
+import com.lesco.process.util.ProcessWindowRefresh;
+import com.lesco.process.util.cu.CuQueueButtons;
+import com.lesco.process.util.cu.pbl_cls_DBChecks;
+import com.lesco.process.util.cu.pbl_cls_FTDocument;
+import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
+
+/**
+ * Port of Compiere <code>org.compiere.lesco.CUQueueStateManager</code> (E:\lesco), buttons of window 1000304 "Customer Updates Queue"
+ * for the ticked queue rows:
+ * <ul>
+ * <li>1000264 Approve (was pvt_bln_ApproveCUDocument): each Submitted document in its own transaction (approve + queue row deleted)</li>
+ * <li>1000221 Reject (was pvt_bln_rejectCUDocument): one transaction, status Rejected + history + queue row deleted</li>
+ * <li>1000222 Allow Edit (was pvt_bln_allowEditCUDocument): one transaction, status Editing Allowed + history, the queue row is
+ * unticked with status Editing Allowed</li>
+ * </ul>
+ * Ported for document types 9 (Correction of Name/Contacts) and 130 (Change of Feeder &amp; Transformer) only: if a ticked row has
+ * another type, a message is shown and nothing is changed. The other buttons of the class (Connection Activation, Re-Open Application,
+ * Supervise, Remarks) are not ported.
+ * <p>
+ * Differences to Compiere: Record_ID (CUQUEUE_BUTTONS_ID) is mapped to the filter id; errors are raised as messages (Compiere returned
+ * no text for a failed Reject); after the action the button counters are recalculated (Compiere left them as they were). Same SQL
+ * otherwise, including the history user of Reject / Allow Edit (the document's last user, DOC_USR_ID_REF, as in Compiere).
+ */
+public class CUQueueStateManager extends SvrProcess {
+
+	public static final int PROCESS_REJECT = 1000221;
+	public static final int PROCESS_ALLOW_EDIT = 1000222;
+	public static final int PROCESS_APPROVE = 1000264;
+
+	/** Compiere lockedMsg (without the trailing new line) */
+	private static final String LOCKED = "The transaction(s) cannot be approved at this time because Billing and Updation is under process";
+
+	private String m_pvt_str_Errors = "";
+	private int m_int_UsrId;
+	private int m_int_recID;
+
+	@Override
+	protected void prepare() {
+	}
+
+	@Override
+	protected String doIt() throws Exception {
+		ErrorDescription.pbl_bln_PrepareErrors();
+		int pid = getProcessInfo().getAD_Process_ID();
+		m_int_UsrId = getAD_User_ID();
+		String table = getTable_ID() > 0 ? MTable.getTableName(getCtx(), getTable_ID()) : null;
+		m_int_recID = CuQueueButtons.filterId(table, getRecord_ID());
+		if (log.isLoggable(Level.INFO))
+			log.info("pid=" + pid + " Record_ID=" + getRecord_ID() + " CUQUEUE_FILTER_ID=" + m_int_recID + " user=" + m_int_UsrId);
+		if (pid != PROCESS_REJECT && pid != PROCESS_ALLOW_EDIT && pid != PROCESS_APPROVE)
+			return CSPanelFilterButton.NOT_PORTED;
+
+		try {
+			List<int[]> rows = selectedRows();
+			checkPorted(rows);
+			if (PROCESS_APPROVE == pid) {
+				int[] done = pvt_bln_ApproveCUDocument(rows);
+				if (done[0] == 1) {
+					if (!m_pvt_str_Errors.contains(LOCKED))
+						m_pvt_str_Errors = "Approved successfully.";
+				} else {
+					m_pvt_str_Errors += "\nNot Approved successfully.";
+				}
+				m_pvt_str_Errors += "\n(" + done[1] + " of " + rows.size() + " approved)";
+				if (done[0] != 1)
+					throw new AdempiereException(m_pvt_str_Errors.trim());
+			} else if (PROCESS_REJECT == pid) {
+				if (!pvt_bln_rejectCUDocument(rows))
+					throw new AdempiereException(m_pvt_str_Errors.isEmpty() ? "Reject not done. Nothing was changed." : m_pvt_str_Errors);
+				m_pvt_str_Errors = "Rejected successfully.";
+			} else {
+				if (!pvt_bln_allowEditCUDocument(rows))
+					throw new AdempiereException((m_pvt_str_Errors + "\nAllow Edit not done successfully.").trim());
+				m_pvt_str_Errors = "Allow Edit done successfully.";
+			}
+			return m_pvt_str_Errors.trim();
+		} finally {
+			pbl_cls_Document.pbl_stc_vid_closeOpen();
+			try {
+				CuQueueButtons.update(m_int_recID);
+			} catch (Exception e) {
+				log.log(Level.WARNING, "button counters", e);
+			}
+			ProcessWindowRefresh.refreshAllTabs(getProcessInfo()); // Compiere: m_obj_pi.refreshWindow(1), (2), (3)
+		}
+	}
+
+	/** was "select * from cuqueue where SELECTED='Y' and cuqueue_filter_id=.." : { DOC_ID } of each ticked row */
+	private List<int[]> selectedRows() throws Exception {
+		List<int[]> rows = new ArrayList<>();
+		PreparedStatement ps = null;
+		ResultSet rs = null;
+		try {
+			ps = DB.prepareStatement("select DOC_ID from cuqueue where SELECTED='Y' and cuqueue_filter_id=?", null);
+			ps.setInt(1, m_int_recID);
+			rs = ps.executeQuery();
+			while (rs.next())
+				rows.add(new int[] { rs.getInt(1) });
+		} finally {
+			DB.close(rs, ps);
+		}
+		return rows;
+	}
+
+	/** scope of the port: only document types 9 and 130 */
+	private void checkPorted(List<int[]> rows) {
+		Set<String> other = new LinkedHashSet<>();
+		for (int[] r : rows) {
+			int doct = pbl_cls_DBChecks.pbl_stc_int_getStatus("TBL_DOC_INDEX", "DOC_DOCT_ID_REF", "doc_id", r[0]);
+			if (doct != CustomerUpdatesFilter.DOCT_NAME_CONTACTS && doct != CustomerUpdatesFilter.DOCT_FEEDER_TRANSFORMER) {
+				String name = pbl_cls_DBChecks.pbl_stc_str_getStringFromSelectQuery(
+						"select UPDATETYPE from cuqueue where doc_id=" + r[0] + " and cuqueue_filter_id=" + m_int_recID);
+				other.add(name == null || name.isEmpty() ? "document " + r[0] : name);
+			}
+		}
+		if (!other.isEmpty())
+			throw new AdempiereException("Only Correction of Name/Contacts and Change of Feeder & Transformer are ported to iDempiere. "
+					+ "Untick: " + String.join(", ", other) + ". Nothing was changed.");
+	}
+
+	// ---------------------------------------------------------------- Approve (1000264)
+
+	/**
+	 * was pvt_bln_ApproveCUDocument. Each document runs in its own transaction; a document that is not Submitted is skipped. Returns {
+	 * result of the last document (1 = ok, Compiere's bln_IsExecuted), number approved }.
+	 */
+	private int[] pvt_bln_ApproveCUDocument(List<int[]> rows) {
+		int submitted = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Submitted");
+		boolean bln_IsExecuted = false;
+		int approved = 0;
+		for (int[] r : rows) {
+			int docId = r[0];
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			int doct = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF");
+			int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
+			if (docs != submitted) {
+				log.info("Approve Action is Allowed for Submitted Updates Only: " + docId);
+				continue;
+			}
+			pbl_cls_Document thisDoc;
+			String approveError;
+			if (doct == CustomerUpdatesFilter.DOCT_NAME_CONTACTS) {
+				pbl_cls_NameContactsDocument d = new pbl_cls_NameContactsDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveNameContacts(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else {
+				pbl_cls_FTDocument d = new pbl_cls_FTDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveFT(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			}
+			if (!bln_IsExecuted && !m_pvt_str_Errors.contains(LOCKED) && approveError != null && !approveError.isEmpty())
+				m_pvt_str_Errors += approveError + "\n";
+			if (bln_IsExecuted)
+				bln_IsExecuted = thisDoc
+						.pbl_bln_AddToTransaction("delete from cuqueue where doc_id=" + docId + " and cuqueue_filter_id=" + m_int_recID);
+			if (bln_IsExecuted) {
+				bln_IsExecuted = thisDoc.pbl_bln_CommitTransaction();
+				if (bln_IsExecuted)
+					approved++;
+			} else {
+				thisDoc.pbl_bln_RollbackTransaction();
+				log.warning("DOC Not Approved: " + docId);
+			}
+		}
+		return new int[] { bln_IsExecuted ? 1 : 0, approved };
+	}
+
+	// ---------------------------------------------------------------- Reject (1000221)
+
+	/** was pvt_bln_rejectCUDocument: all ticked documents in one transaction */
+	private boolean pvt_bln_rejectCUDocument(List<int[]> rows) {
+		int rejected = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Rejected");
+		int rejectedApp = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Rejected Application");
+		int submitted = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Submitted");
+		int submittedApp = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Submitted Application");
+		int rejectAction = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_actions", "doca_id", "doca_name", "Reject");
+		int appType = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_types", "doct_id", "doct_name", "New Connection Application");
+
+		pbl_cls_Document doc = new pbl_cls_Document();
+		boolean ok = doc.pbl_bln_StartTransaction();
+		for (int[] r : rows) {
+			int docId = r[0];
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
+			if (docs != submitted && docs != submittedApp) {
+				m_pvt_str_Errors = "Reject Action is Applicable on Submitted Updates Only (document " + docId + "). Nothing was changed.";
+				doc.pbl_bln_RollbackTransaction();
+				return false;
+			}
+			int status = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF") == appType ? rejectedApp : rejected;
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction("update TBL_DOC_INDEX set doc_docs_id_ref=" + status
+						+ ",DOC_LASTACTION_TIMESTAMP = sysdate where doc_id=" + docId);
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction(history(idx, docId, "Rejected", status, rejectAction));
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction("delete from cuqueue where doc_id=" + docId + " and cuqueue_filter_id=" + m_int_recID);
+		}
+		return finish(doc, ok);
+	}
+
+	// ---------------------------------------------------------------- Allow Edit (1000222)
+
+	/** was pvt_bln_allowEditCUDocument: all ticked documents in one transaction */
+	private boolean pvt_bln_allowEditCUDocument(List<int[]> rows) {
+		int editingAllowed = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Editing Allowed");
+		int submitted = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Submitted");
+		int allowEditAction = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_actions", "doca_id", "doca_name", "Allow Edit");
+
+		pbl_cls_Document doc = new pbl_cls_Document();
+		boolean ok = doc.pbl_bln_StartTransaction();
+		for (int[] r : rows) {
+			int docId = r[0];
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			if (pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF") != submitted) {
+				m_pvt_str_Errors = "Allow Edit Action is Applicable on Submitted Updates Only! (document " + docId + ")";
+				doc.pbl_bln_RollbackTransaction();
+				return false;
+			}
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction("update TBL_DOC_INDEX set doc_docs_id_ref=" + editingAllowed
+						+ ",DOC_LASTACTION_TIMESTAMP = sysdate where doc_id=" + docId);
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction(history(idx, docId, "Allow Edit", editingAllowed, allowEditAction));
+			if (ok)
+				ok = doc.pbl_bln_AddToTransaction("update cuqueue set SELECTED='N',STATUS='Editing Allowed'  where DOC_ID=" + docId);
+		}
+		return finish(doc, ok);
+	}
+
+	// ---------------------------------------------------------------- helpers
+
+	/** TBL_DOC_HISTORY row; user / OU / version of the document row (as in Compiere) */
+	private static String history(Map<String, Object> idx, int docId, String remarks, int status, int action) {
+		return "Insert into TBL_DOC_HISTORY (DOCH_DOC_ID_REF,DOCH_TIMESTAMP,DOCH_USR_ID_REF,DOCH_OU_ID_REF,DOCH_VERSION,DOCH_REMARKS,"
+				+ "DOCH_DOCS_ID_REF,DOCH_DOCA_ID_REF) VALUES (" + docId + ",sysdate," + pbl_cls_DBChecks.getInt(idx, "DOC_USR_ID_REF") + ","
+				+ pbl_cls_DBChecks.getInt(idx, "DOC_OU_ID_REF") + "," + pbl_cls_DBChecks.getInt(idx, "DOC_CURRENTVERSION") + ",'" + remarks + "',"
+				+ status + "," + action + ")";
+	}
+
+	/** Compiere: commit when every statement worked, else rollback */
+	private boolean finish(pbl_cls_Document doc, boolean ok) {
+		if (ok) {
+			ok = doc.pbl_bln_CommitTransaction();
+			if (!ok)
+				m_pvt_str_Errors = "Could not be committed. Nothing was changed.";
+			return ok;
+		}
+		doc.pbl_bln_RollbackTransaction();
+		if (m_pvt_str_Errors.isEmpty())
+			m_pvt_str_Errors = "A statement failed, nothing was changed. Details are in the server log.";
+		return false;
+	}
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<scr:component xmlns:scr="http://www.osgi.org/xmlns/scr/v1.1.0" immediate="true" name="com.lesco.process.factory.LescoProcessFactory">
+   <property name="service.ranking" type="Integer" value="100"/>
+   <implementation class="com.lesco.process.factory.LescoProcessFactory"/>
+   <service>
+      <provide interface="org.adempiere.base.IProcessFactory"/>
+   </service>
+</scr:component>

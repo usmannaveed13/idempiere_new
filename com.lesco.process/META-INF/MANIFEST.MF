@@ -1,0 +1,19 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: LESCO Process and Callout Factories
+Bundle-SymbolicName: com.lesco.process;singleton:=true
+Bundle-Version: 14.0.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Require-Capability: osgi.ee;filter:="(&(osgi.ee=JavaSE)(version>=17))"
+Require-Bundle: org.adempiere.base;bundle-version="14.0.0",
+ org.adempiere.ui.zk;bundle-version="14.0.0",
+ zcommon;bundle-version="10.0.1",
+ zel;bundle-version="10.0.1",
+ zk;bundle-version="10.0.1",
+ zul;bundle-version="10.0.1"
+Bundle-ClassPath: .
+Automatic-Module-Name: com.lesco.process
+Bundle-Vendor: LESCO
+Bundle-ActivationPolicy: lazy
+Service-Component: OSGI-INF/com.lesco.process.factory.LescoProcessFactory.xml,
+ OSGI-INF/com.lesco.process.factory.LescoCalloutFactory.xml

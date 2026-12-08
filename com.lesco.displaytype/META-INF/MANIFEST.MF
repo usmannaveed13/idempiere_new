@@ -1,0 +1,13 @@
+Manifest-Version: 1.0
+Bundle-ManifestVersion: 2
+Bundle-Name: LESCO Custom Display Types
+Bundle-SymbolicName: com.lesco.displaytype;singleton:=true
+Bundle-Version: 14.0.0.qualifier
+Bundle-RequiredExecutionEnvironment: JavaSE-17
+Require-Capability: osgi.ee;filter:="(&(osgi.ee=JavaSE)(version>=17))"
+Require-Bundle: org.adempiere.base;bundle-version="14.0.0"
+Bundle-ClassPath: .
+Automatic-Module-Name: com.lesco.displaytype
+Bundle-Vendor: LESCO
+Bundle-ActivationPolicy: lazy
+Service-Component: OSGI-INF/com.lesco.displaytype.LescoDisplayTypeFactory.xml
