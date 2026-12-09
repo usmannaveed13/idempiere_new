@@ -23,6 +23,13 @@ import com.lesco.process.util.cu.CuQueueButtons;
 import com.lesco.process.util.cu.pbl_cls_CU_ViewDetails;
 import com.lesco.process.util.cu.pbl_cls_DBChecks;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
+import com.lesco.process.util.cu.ownership.NameOwnershipViewDetails;
+import com.lesco.process.util.cu.mfed.MFEDViewDetails;
+import com.lesco.process.util.cu.cmf.CmfViewDetails;
+import com.lesco.process.util.cu.tariff.TariffLoadPanel;
+import com.lesco.process.util.cu.tariff.TariffLoadViewDetails;
+import com.lesco.process.util.cu.misc.MiscUpdatesViewDetails;
+import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.pbl_cls_CustomerUpdatesFilter</code> (E:\lesco), window 1000304 "Customer Updates Queue":
@@ -34,7 +41,8 @@ import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
  * <li>1000238 View Details (tab Buttons, was pvt_int_ViewDetailsCUDocument): the document is loaded into the read-only window
  * 1000734 / 1000835, whose buttons Approve / Reject / Allow Edit work on it</li>
  * </ul>
- * Edit / View Details are ported for document types 9 (Correction of Name/Contacts) and 130 (Change of Feeder &amp; Transformer) only;
+ * Edit / View Details are ported for document types 9 (Correction of Name/Contacts), 10 (Correction of Reference No, windows 1000349 /
+ * 1000736) and 130 (Change of Feeder &amp; Transformer) only;
  * for other types a message is shown and nothing is changed. The Occupant CNIC filter (data entry tables) and Change of Meter Information
  * are not ported either.
  * <p>
@@ -52,8 +60,23 @@ public class CustomerUpdatesFilter extends SvrProcess {
 
 	public static final int DOCT_NAME_CONTACTS = 9;
 	public static final int DOCT_FEEDER_TRANSFORMER = 130;
-	private static final int WINDOW_EDIT_NC = 1000341, WINDOW_EDIT_FT = 1000833;
-	private static final int WINDOW_VIEW_NC = 1000734, WINDOW_VIEW_FT = 1000835;
+	public static final int DOCT_REFERENCE_NO = 10;
+	public static final int DOCT_MULTIPLYING_FACTOR = 78;
+	public static final int DOCT_ED_GOVT = 129;
+	public static final int DOCT_MISC_UPDATES = 13;
+	public static final int DOCT_TARIFF_LOAD = 12;
+	public static final int DOCT_CORPORATION = 131;
+	public static final int DOCT_METER_SERVICE_RENT = 139;
+	public static final int DOCT_FBR = 164;
+	private static final int WINDOW_EDIT_NC = 1000341, WINDOW_EDIT_FT = 1000833, WINDOW_EDIT_REFNO = 1000349;
+	private static final int WINDOW_VIEW_NC = 1000734, WINDOW_VIEW_FT = 1000835, WINDOW_VIEW_REFNO = 1000736;
+
+	/** document types whose queue Approve / Reject / Allow Edit / Edit / View Details are ported */
+	public static boolean isPorted(int doct) {
+		return doct == DOCT_NAME_CONTACTS || doct == DOCT_REFERENCE_NO || doct == DOCT_FEEDER_TRANSFORMER
+				|| doct == CUNameOwnershipStateManager.DOCT_NAME_OWNERSHIP || doct == DOCT_MULTIPLYING_FACTOR || doct == DOCT_ED_GOVT
+				|| doct == DOCT_TARIFF_LOAD || doct == DOCT_MISC_UPDATES || doct == DOCT_CORPORATION || doct == DOCT_METER_SERVICE_RENT || doct == DOCT_FBR;
+	}
 
 	/** Oracle sequence used by Compiere in "CUQUEUE_ID.nextval" */
 	public static final String SEQ_QUEUE = "CUQUEUE_ID";
@@ -299,10 +322,10 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
 		int doct = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF");
 		int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
-		if (type.equals("Change of Meter Information") || type.equals("Occupant CNIC")
-				|| (doct != DOCT_NAME_CONTACTS && doct != DOCT_FEEDER_TRANSFORMER))
-			throw new AdempiereException((edit ? "Edit" : "View Details") + " of '" + type + "' is not ported to iDempiere yet "
-					+ "(only Correction of Name/Contacts and Change of Feeder & Transformer). Nothing was changed.");
+		if (type.equals("Change of Meter Information")) // Compiere: own branch, no status check, windows 1000722 / 1000724
+			return MFEDViewDetails.openMultiplyingFactorFromQueue(filterId, edit);
+		if (type.equals("Occupant CNIC") || !isPorted(doct))
+			throw new AdempiereException((edit ? "Edit" : "View Details") + " of '" + type + "' is not ported to iDempiere yet. Nothing was changed.");
 		if (edit) {
 			int editingAllowed = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Editing Allowed");
 			if (docs != editingAllowed)
@@ -313,19 +336,61 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		if (!doc.pbl_bln_StartTransaction())
 			throw new AdempiereException(cannot + ": Transaction Could not be Started!");
 		pbl_cls_CU_ViewDetails loader = new pbl_cls_CU_ViewDetails();
-		boolean nc = doct == DOCT_NAME_CONTACTS;
+		int canSubmit = edit ? 1 : 0; // 1 = Editing Allowed, 0 = view details
 		boolean ok;
-		if (nc) {
-			int canSubmit = edit ? 1 : 0; // 1 = Editing Allowed, 0 = view details
+		int window;
+		int recId = -1; // tabs with their own loader class set it
+		if (doct == DOCT_NAME_CONTACTS) {
 			ok = loader.pbl_bln_DelNameContactsWindow(doc, filterId) && loader.pbl_bln_LoadNameContacts(doc, docId, canSubmit);
+			window = edit ? WINDOW_EDIT_NC : WINDOW_VIEW_NC;
+		} else if (doct == DOCT_REFERENCE_NO) {
+			ok = loader.pbl_bln_DelReferenceNoWindow(doc, filterId) && loader.pbl_bln_LoadReferenceNo(doc, docId, canSubmit);
+			window = edit ? WINDOW_EDIT_REFNO : WINDOW_VIEW_REFNO;
+		} else if (doct == CUNameOwnershipStateManager.DOCT_NAME_OWNERSHIP) {
+			NameOwnershipViewDetails no = new NameOwnershipViewDetails();
+			ok = no.pbl_bln_DelNameOwnershipWindow(doc, filterId) && no.pbl_bln_LoadNameOwnership(doc, docId, canSubmit);
+			window = edit ? CUNameOwnershipStateManager.WINDOW_EDIT : CUNameOwnershipStateManager.WINDOW_VIEW;
+			recId = no.m_int_recid;
+		} else if (doct == DOCT_CORPORATION || doct == DOCT_METER_SERVICE_RENT || doct == DOCT_FBR) {
+			CmfViewDetails v = new CmfViewDetails();
+			if (doct == DOCT_CORPORATION) { // Compiere: 0 also for Edit
+				ok = v.pbl_bln_DelFromCC(doc, filterId)
+						&& (edit ? v.pbl_bln_LoadCC(doc, docId, 0) : v.pbl_bln_LoadCCViewDetails(doc, docId, 0));
+				window = pbl_cls_CUCorporationStateManager.WINDOW;
+			} else if (doct == DOCT_METER_SERVICE_RENT) {
+				ok = v.pbl_bln_DelFromMeterServiceRentWindow(doc, filterId) && v.pbl_bln_LoadMeterServiceRent(doc, docId, canSubmit);
+				window = CUMeterServiceRentStateManager.WINDOW;
+			} else {
+				ok = v.pbl_bln_DelFromFBRWindw(doc, filterId) && v.pbl_bln_LoadFBR_ITExemption(doc, docId, canSubmit);
+				window = CUFBRExemptionStateManager.WINDOW;
+			}
+			recId = v.m_int_recid;
+		} else if (doct == DOCT_TARIFF_LOAD) {
+			TariffLoadViewDetails tl = new TariffLoadViewDetails();
+			ok = tl.pbl_bln_DelTariffLoadWindow(doc, filterId) && tl.pbl_bln_LoadTariffLoad(doc, docId, canSubmit);
+			window = TariffLoadPanel.WINDOW_TARIFF_LOAD; // 1000383 for Edit and View
+			recId = tl.m_int_recid;
+		} else if (doct == DOCT_MISC_UPDATES) {
+			MiscUpdatesViewDetails mv = new MiscUpdatesViewDetails();
+			ok = mv.pbl_bln_DelMiscUpdatesWindow(doc, filterId) && mv.pbl_bln_LoadMiscUpdates(doc, docId, canSubmit);
+			window = edit ? pbl_cls_MiscUpdatesDocument.WINDOW_MISC_UPDATES : pbl_cls_MiscUpdatesDocument.WINDOW_VIEW_MISC_UPDATES;
+			recId = mv.m_int_recid;
+		} else if (doct == DOCT_ED_GOVT) {
+			MFEDViewDetails edg = new MFEDViewDetails();
+			ok = edg.pbl_bln_DelFromEdGov(doc, filterId)
+					&& (edit ? edg.pbl_bln_LoadEdGov(doc, docId, 0) : edg.pbl_bln_LoadEdGovViewDetails(doc, docId, 0)); // Compiere: 0
+			window = MFEDViewDetails.WINDOW_ED_GOV;
+			recId = edg.m_int_recid;
 		} else {
 			ok = loader.pbl_bln_DelFTWindow(doc, filterId) && loader.pbl_bln_LoadFT(doc, docId, 0); // Compiere: 0 also for Edit
+			window = edit ? WINDOW_EDIT_FT : WINDOW_VIEW_FT;
 		}
 		if (!ok)
 			throw new AdempiereException(cannot + ". Details are in the server log.");
-		int window = edit ? (nc ? WINDOW_EDIT_NC : WINDOW_EDIT_FT) : (nc ? WINDOW_VIEW_NC : WINDOW_VIEW_FT);
+		if (recId < 0)
+			recId = loader.m_int_recid;
 		// Compiere: pi.setWindowRecID(m_int_recid) + "StartWindowFromProcess: <window>"
-		BillInstalmentWindow.open(window, pbl_cls_NameContactsDocument.T_DETAIL, "CU_NAMECONTACTS_DETAIL_ID", loader.m_int_recid);
+		BillInstalmentWindow.open(window, pbl_cls_NameContactsDocument.T_DETAIL, "CU_NAMECONTACTS_DETAIL_ID", recId);
 		return "";
 	}
 

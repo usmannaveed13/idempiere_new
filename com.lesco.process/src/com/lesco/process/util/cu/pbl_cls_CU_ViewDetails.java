@@ -16,8 +16,9 @@ import com.lesco.process.util.cs.Cp52CustomerDetails;
  * <li>pbl_bln_LoadNameContacts (line 5601): customer details + meters, correction row from the document's TBL_PERSONALINFO (current
  * version), approval row, buttons row with DOCID / STATUS / CANSUBMIT; commit or rollback</li>
  * <li>pbl_bln_LoadFT (line 4918): same with the correction row from TBL_CUSTOMER / TBL_CONNECTIONINFO (current version)</li>
+ * <li>pbl_bln_DelReferenceNoWindow / pbl_bln_LoadReferenceNo (line 7752 / 4608): Correction of Reference No, windows 1000349 / 1000736</li>
  * </ul>
- * The other document types of the Compiere class are not ported (only Name/Contacts and Feeder/Transformer are in scope).
+ * The other document types of the Compiere class are not ported yet.
  * <p>
  * Same SQL as Compiere. Differences: ' in a text value is doubled; ids come from the same Oracle sequences through CsSequence.
  * Kept as in Compiere: the Feeder/Transformer reference no is "B_ID-OU_ID-consumer no" without its last character (Compiere cuts it
@@ -151,6 +152,70 @@ public class pbl_cls_CU_ViewDetails {
 				+ "ISACTIVE,CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + detailId + "," + buttonsId + "," + docId + "," + q(status) + ","
 				+ canSubmit + ",0,0,'Y',sysdate,sysdate,0,0)";
 
+		boolean ok = d.pbl_bln_AddToTransaction(insCorrection);
+		for (String sql : custDetails) {
+			if (ok)
+				ok = d.pbl_bln_AddToTransaction(sql);
+		}
+		if (ok)
+			ok = d.pbl_bln_AddToTransaction(approval(detailId, approvalId));
+		if (ok)
+			ok = d.pbl_bln_AddToTransaction(insButtons);
+		return commit(d, ok);
+	}
+
+	// ---------------------------------------------------------------- Correction of Reference No
+
+	/** was pbl_bln_DelReferenceNoWindow (line 7752) */
+	public boolean pbl_bln_DelReferenceNoWindow(pbl_cls_Document p_Doc, int p_int_recID) {
+		return delete(p_Doc, p_int_recID, "cu_namecontacts_detail", "cu_namecontacts_meters", "cu_namecontacts_history",
+				"cu_refno_correction", "cu_namecontacts_approval", "cu_refno_buttons");
+	}
+
+	/**
+	 * was pbl_bln_LoadReferenceNo(p_obj_UserData, p_int_CU_Doc_ID, p_int_CanSubmit) (line 4608): as LoadFT, but the reference no
+	 * "B_ID-OU_ID-consumer no" of the document is not cut and the sub-division is the document's OU.
+	 */
+	public boolean pbl_bln_LoadReferenceNo(pbl_cls_Document d, int docId, int canSubmit) {
+		int version = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select doc_currentversion from tbl_doc_index where doc_id=" + docId);
+		String status = pbl_cls_DBChecks.pbl_stc_str_getStringFromSelectQuery(
+				"select docs_name from tbl_doc_status where docs_id=(select doc_docs_id_ref from tbl_doc_index where doc_id=" + docId + ")");
+		int custId = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select doce_cust_id_ref from tbl_doc_entities where doce_doc_id_ref=" + docId);
+
+		if (!d.pbl_bln_addNewTable("tbl_customer", "select * from tbl_customer where ucust_doc_id_ref=" + docId + " and ucust_version=" + version))
+			return false;
+		if (!d.pbl_bln_isNextRowAvailable("tbl_customer"))
+			return false; // TBL_Customer record Not Found
+		if (!d.pbl_bln_addNewTable("tbl_connectioninfo",
+				"select * from tbl_connectioninfo where uci_doc_id_ref=" + docId + " and uci_version=" + version))
+			return false;
+		if (!d.pbl_bln_isNextRowAvailable("tbl_connectioninfo"))
+			return false; // Tbl_ConnectionInfo record Not Found
+		if (!customerOk(custId))
+			return false;
+
+		int detailId = m_int_recid = CsSequence.nextId(pbl_cls_NameContactsDocument.SEQ_DETAIL);
+		ArrayList<String> custDetails = customerDetails(custId, detailId);
+		if (custDetails == null)
+			return false;
+		custDetails.add("UPDATE CU_NAMECONTACTS_DETAIL  SET  ACR_DOC_ID_REF =" + docId + " WHERE CU_NAMECONTACTS_DETAIL_ID = " + detailId);
+
+		String ouId = d.pbl_str_getData("tbl_customer", "ucust_ou_id_ref");
+		String refNo = d.pbl_str_getData("tbl_customer", "ucust_b_id_ref") + "-" + ouId + "-" + d.pbl_str_getData("tbl_customer", "ucust_consumerno");
+		String fId = d.pbl_str_getData("tbl_connectioninfo", "uci_f_id_ref");
+		String dtId = d.pbl_str_getData("tbl_connectioninfo", "uci_dt_id_ref");
+
+		int correctionId = CsSequence.nextId(pbl_cls_FTDocument.SEQ_CORRECTION);
+		String insCorrection = "insert into CU_REFNO_CORRECTION(CU_NAMECONTACTS_DETAIL_ID,CU_REFNO_CORRECTION_ID,REFERENCENO,FEEDER,TRANSFORMER,"
+				+ "SUBDIV,AD_CLIENT_ID,AD_ORG_ID,ISACTIVE,CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + detailId + "," + correctionId + ","
+				+ q(refNo) + "," + q(fId) + "," + q(dtId) + "," + q(ouId) + ",0,0,'Y',sysdate,sysdate,0,0)";
+		int approvalId = CsSequence.nextId(pbl_cls_NameContactsDocument.SEQ_APPROVAL);
+		int buttonsId = CsSequence.nextId(pbl_cls_ReferenceNoDocument.SEQ_BUTTONS);
+		String insButtons = "Insert into CU_REFNO_BUTTONS (CU_NAMECONTACTS_DETAIL_ID,CU_REFNO_BUTTONS_ID,DOCID,STATUS,CANSUBMIT,AD_CLIENT_ID,"
+				+ "AD_ORG_ID,ISACTIVE,CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + detailId + "," + buttonsId + "," + docId + "," + q(status)
+				+ "," + canSubmit + ",0,0,'Y',sysdate,sysdate,0,0)";
+
+		// Compiere order: correction, customer details, approval, buttons
 		boolean ok = d.pbl_bln_AddToTransaction(insCorrection);
 		for (String sql : custDetails) {
 			if (ok)

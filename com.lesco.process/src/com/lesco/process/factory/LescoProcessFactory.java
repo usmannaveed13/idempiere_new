@@ -47,6 +47,16 @@ public class LescoProcessFactory implements IProcessFactory {
 		// Customer Updates: Correction of Name/Contacts (window 1000341), Change of Feeder/Transformer (window 1000833)
 		CLASS_MAP.put("org.compiere.lesco.CUNameContactsStateManager", com.lesco.process.process.cu.CUNameContactsStateManager.class);
 		CLASS_MAP.put("org.compiere.lesco.CUFTStateManager", com.lesco.process.process.cu.CUFTStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUReferenceNoStateManager", com.lesco.process.process.cu.CUReferenceNoStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUNameOwnershipStateManager", com.lesco.process.process.cu.CUNameOwnershipStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.pbl_cls_initChangeofMutiplyingFactorSM", com.lesco.process.process.cu.pbl_cls_initChangeofMutiplyingFactorSM.class);
+		CLASS_MAP.put("org.compiere.lesco.CUMultiplyingFactorStateManager", com.lesco.process.process.cu.CUMultiplyingFactorStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUTariffLoadStateManager", com.lesco.process.process.cu.CUTariffLoadStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUMiscUpdatesStateManager", com.lesco.process.process.cu.CUMiscUpdatesStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUEdGovStateManager", com.lesco.process.process.cu.CUEdGovStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.pbl_cls_CUCorporationStateManager", com.lesco.process.process.cu.pbl_cls_CUCorporationStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUMeterServiceRentStateManager", com.lesco.process.process.cu.CUMeterServiceRentStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.CUFBRExemptionStateManager", com.lesco.process.process.cu.CUFBRExemptionStateManager.class);
 		// Customer Updates Queue (window 1000304): Filter / Show All / Edit / View Details; Approve / Reject / Allow Edit;
 		// Select All / Unselect All. Ported for Name/Contacts (doc type 9) and Feeder/Transformer (130) only
 		CLASS_MAP.put("org.compiere.lesco.pbl_cls_CustomerUpdatesFilter", com.lesco.process.process.cu.CustomerUpdatesFilter.class);

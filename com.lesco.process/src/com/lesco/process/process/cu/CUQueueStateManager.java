@@ -18,10 +18,20 @@ import com.lesco.process.process.cm.ErrorDescription;
 import com.lesco.process.process.cm.pbl_cls_Document;
 import com.lesco.process.process.cs.CSPanelFilterButton;
 import com.lesco.process.util.ProcessWindowRefresh;
+import com.lesco.process.util.cu.CuChecks;
 import com.lesco.process.util.cu.CuQueueButtons;
 import com.lesco.process.util.cu.pbl_cls_DBChecks;
 import com.lesco.process.util.cu.pbl_cls_FTDocument;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
+import com.lesco.process.util.cu.pbl_cls_NameOwnershipDocument;
+import com.lesco.process.util.cu.pbl_cls_MutiplyingFactorDocument;
+import com.lesco.process.util.cu.pbl_cls_EdGovDocument;
+import com.lesco.process.util.cu.pbl_cls_CCDocument;
+import com.lesco.process.util.cu.tariff.TariffLoadQueue;
+import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
+import com.lesco.process.util.cu.pbl_cls_MeterServiceDocument;
+import com.lesco.process.util.cu.pbl_cls_FBRExemptionDocument;
+import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.CUQueueStateManager</code> (E:\lesco), buttons of window 1000304 "Customer Updates Queue"
@@ -32,7 +42,9 @@ import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
  * <li>1000222 Allow Edit (was pvt_bln_allowEditCUDocument): one transaction, status Editing Allowed + history, the queue row is
  * unticked with status Editing Allowed</li>
  * </ul>
- * Ported for document types 9 (Correction of Name/Contacts) and 130 (Change of Feeder &amp; Transformer) only: if a ticked row has
+ * Ported for document types 9 (Name/Contacts), 10 (Reference No), 11 (Ownership), 12 (Tariff/Load), 13 (Misc), 78 (Meter Info /
+ * Multiplying Factor), 129 (ED &amp; Govt), 130 (Feeder &amp; Transformer), 131 (Corporation), 139 (Meter/Service Rent) and
+ * 164 (FBR Tax Exemption) (see CustomerUpdatesFilter.isPorted): if a ticked row has
  * another type, a message is shown and nothing is changed. The other buttons of the class (Connection Activation, Re-Open Application,
  * Supervise, Remarks) are not ported.
  * <p>
@@ -121,19 +133,19 @@ public class CUQueueStateManager extends SvrProcess {
 		return rows;
 	}
 
-	/** scope of the port: only document types 9 and 130 */
+	/** scope of the port: the document types of CustomerUpdatesFilter.isPorted */
 	private void checkPorted(List<int[]> rows) {
 		Set<String> other = new LinkedHashSet<>();
 		for (int[] r : rows) {
 			int doct = pbl_cls_DBChecks.pbl_stc_int_getStatus("TBL_DOC_INDEX", "DOC_DOCT_ID_REF", "doc_id", r[0]);
-			if (doct != CustomerUpdatesFilter.DOCT_NAME_CONTACTS && doct != CustomerUpdatesFilter.DOCT_FEEDER_TRANSFORMER) {
+			if (!CustomerUpdatesFilter.isPorted(doct)) {
 				String name = pbl_cls_DBChecks.pbl_stc_str_getStringFromSelectQuery(
 						"select UPDATETYPE from cuqueue where doc_id=" + r[0] + " and cuqueue_filter_id=" + m_int_recID);
 				other.add(name == null || name.isEmpty() ? "document " + r[0] : name);
 			}
 		}
 		if (!other.isEmpty())
-			throw new AdempiereException("Only Correction of Name/Contacts and Change of Feeder & Transformer are ported to iDempiere. "
+			throw new AdempiereException("These Customer Updates types are not ported to iDempiere yet. "
 					+ "Untick: " + String.join(", ", other) + ". Nothing was changed.");
 	}
 
@@ -158,20 +170,90 @@ public class CUQueueStateManager extends SvrProcess {
 			}
 			pbl_cls_Document thisDoc;
 			String approveError;
-			if (doct == CustomerUpdatesFilter.DOCT_NAME_CONTACTS) {
+			if (doct == CustomerUpdatesFilter.DOCT_REFERENCE_NO) {
+				// Compiere: these checks end the whole Approve (return false); documents approved before stay approved
+				String err = refNoChecks(docId);
+				if (err != null) {
+					m_pvt_str_Errors = err.startsWith("\n") ? m_pvt_str_Errors + err : err;
+					return new int[] { 0, approved };
+				}
+				pbl_cls_ReferenceNoDocument d = new pbl_cls_ReferenceNoDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveReferenceNo(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_NAME_CONTACTS) {
 				pbl_cls_NameContactsDocument d = new pbl_cls_NameContactsDocument(m_int_UsrId);
 				bln_IsExecuted = d.pbl_bln_StartTransaction();
 				if (bln_IsExecuted)
 					bln_IsExecuted = d.pbl_bln_ApproveNameContacts(docId);
 				thisDoc = d;
 				approveError = d.AproveError;
-			} else {
+			} else if (doct == CUNameOwnershipStateManager.DOCT_NAME_OWNERSHIP) {
+				pbl_cls_NameOwnershipDocument d = new pbl_cls_NameOwnershipDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveNameOwnership(docId);
+				thisDoc = d;
+				approveError = d.AproveError == null || d.AproveError.isEmpty() ? d.AproveError : d.AproveError + " "; // Compiere: + " \n" for type 11
+			} else if (doct == CustomerUpdatesFilter.DOCT_MULTIPLYING_FACTOR) {
+				pbl_cls_MutiplyingFactorDocument d = new pbl_cls_MutiplyingFactorDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveMutiplyingFactor(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_ED_GOVT) {
+				pbl_cls_EdGovDocument d = new pbl_cls_EdGovDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveEdGov(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_TARIFF_LOAD) {
+				TariffLoadQueue.Result tl = TariffLoadQueue.approve(docId, m_int_UsrId);
+				bln_IsExecuted = tl.executed;
+				thisDoc = tl.doc;
+				approveError = tl.approveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_MISC_UPDATES) {
+				pbl_cls_MiscUpdatesDocument d = new pbl_cls_MiscUpdatesDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveMiscUpdates(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_CORPORATION) {
+				pbl_cls_CCDocument d = new pbl_cls_CCDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveCC(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_METER_SERVICE_RENT) {
+				pbl_cls_MeterServiceDocument d = new pbl_cls_MeterServiceDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveMSR(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_FBR) {
+				pbl_cls_FBRExemptionDocument d = new pbl_cls_FBRExemptionDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveFBR_IT_Examption(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_FEEDER_TRANSFORMER) {
 				pbl_cls_FTDocument d = new pbl_cls_FTDocument(m_int_UsrId);
 				bln_IsExecuted = d.pbl_bln_StartTransaction();
 				if (bln_IsExecuted)
 					bln_IsExecuted = d.pbl_bln_ApproveFT(docId);
 				thisDoc = d;
 				approveError = d.AproveError;
+			} else {
+				log.warning("Approve of document type " + doct + " is not ported, skipped: " + docId);
+				continue;
 			}
 			if (!bln_IsExecuted && !m_pvt_str_Errors.contains(LOCKED) && approveError != null && !approveError.isEmpty())
 				m_pvt_str_Errors += approveError + "\n";
@@ -188,6 +270,32 @@ public class CUQueueStateManager extends SvrProcess {
 			}
 		}
 		return new int[] { bln_IsExecuted ? 1 : 0, approved };
+	}
+
+	/**
+	 * Correction of Reference No checks of the queue Approve (Compiere, doc type 10): the new reference no belongs to a customer (only
+	 * when it changed; error text of the code, added to the messages) or is in an approved, not yet posted Correction of Reference No /
+	 * Change of Tariff/Load (the message replaces the others). null = ok.
+	 */
+	private static String refNoChecks(int docId) {
+		Map<String, Object> n = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_customer where UCUST_DOC_ID_REF=" + docId
+				+ " AND UCUST_VERSION = (select doc_currentversion FROM tbl_doc_index WHERE doc_id = " + docId + ")");
+		Map<String, Object> o = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_customer where UCUST_DOC_ID_REF=" + docId
+				+ " AND UCUST_VERSION = 0");
+		int b = pbl_cls_DBChecks.getInt(n, "UCUST_B_ID_REF"), ou = pbl_cls_DBChecks.getInt(n, "UCUST_OU_ID_REF"),
+				cNo = pbl_cls_DBChecks.getInt(n, "UCUST_CONSUMERNO");
+		if (pbl_cls_DBChecks.getInt(o, "UCUST_B_ID_REF") != b || pbl_cls_DBChecks.getInt(o, "UCUST_OU_ID_REF") != ou
+				|| pbl_cls_DBChecks.getInt(o, "UCUST_CONSUMERNO") != cNo) {
+			int r = CuChecks.refNoActiveInMasterData(b, ou, cNo);
+			if (0 != r)
+				return "\n" + ErrorDescription.pbl_stc_getCompleteErrorDesc(r);
+		}
+		if (pbl_cls_DBChecks.pbl_stc_map_firstRow(" SELECT UCUST_B_ID_REF FROM tbl_doc_index "
+				+ " inner join TBL_CUSTOMER on doc_id = ucust_doc_id_Ref and doc_currentversion = ucust_version "
+				+ " WHERE doc_doct_id_ref in (10,12) AND doc_docs_id_ref = 10 AND doc_isposted = 0 AND UCUST_B_ID_REF = " + b
+				+ " AND UCUST_OU_ID_REF = " + ou + " AND UCUST_CONSUMERNO = " + cNo + " ") != null)
+			return "Reference Number Already Exists in Record to be posted at month end";
+		return null;
 	}
 
 	// ---------------------------------------------------------------- Reject (1000221)

@@ -34,6 +34,10 @@ public class LescoCalloutFactory implements ICalloutFactory {
 		// Customer Updates Queue (window 1000304): SELECTED tick box recalculates the button counters
 		CLASS_MAP.put("org.compiere.model.cls_Callout4U", com.lesco.process.callout.cu.cls_Callout4U.class);
 		CLASS_MAP.put("org.compiere.lesco.pbl_cls_SubDivFeeder", com.lesco.process.callout.cu.pbl_cls_SubDivFeeder.class);
+		// Customer Updates Panel tabs (Step 5): Tariff/Load + Meter Info meters, ED&Govt, FBR / Misc cable operator
+		CLASS_MAP.put("org.compiere.mu.cls_Callout_MU", com.lesco.process.callout.cu.cls_Callout_MU.class);
+		CLASS_MAP.put("org.compiere.lesco.EdGovCallouts", com.lesco.process.callout.cu.EdGovCallouts.class);
+		CLASS_MAP.put("org.compiere.lesco.pbl_cls_SelectTabCallouts", com.lesco.process.callout.cu.pbl_cls_SelectTabCallouts.class);
 	}
 
 	@Override

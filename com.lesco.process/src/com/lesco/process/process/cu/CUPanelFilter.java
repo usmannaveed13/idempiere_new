@@ -17,8 +17,12 @@ import com.lesco.process.process.cs.CSPanelFilterButton;
 import com.lesco.process.util.BillInstalmentWindow;
 import com.lesco.process.util.ProcessWindowRefresh;
 import com.lesco.process.util.cs.Cp52CustomerDetails;
+import com.lesco.process.util.cu.mfed.MFEDPanel;
+import com.lesco.process.util.cu.tariff.TariffLoadPanel;
+import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
 import com.lesco.process.util.cu.pbl_cls_FTDocument;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
+import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.pbl_cls_CUPanelFilter</code> (Customer Updates Panel, AD window 1000340).
@@ -30,6 +34,8 @@ import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
  * <li>1000279 Correction of Name / Contacts (tab Buttons): queue checks, fills window 1000341 (pbl_cls_NameContactsDocument) and opens
  * it on the new CU_NAMECONTACTS_DETAIL record</li>
  * <li>1001696 Change of Feeder / Transformer (tab Buttons): fills window 1000833 (pbl_cls_FTDocument) and opens it</li>
+ * <li>1000295 Correction of Reference No (tab Buttons): queue / batch 26-36 checks, fills window 1000349 (pbl_cls_ReferenceNoDocument)
+ * and opens it</li>
  * </ul>
  * The other buttons of the Buttons tab (Name / Contacts, Ownership, Reference No, Tariff / Load, Misc Updates, ED &amp; Govt,
  * Feeder / Transformer, Corporation, Meter / Service Rent, FBR Tax Exemption, ...) return a message and change nothing until
@@ -49,6 +55,11 @@ public class CUPanelFilter extends SvrProcess {
 	public static final int PROCESS_FEEDER_TRANSFORMER = 1001696;
 	public static final int WINDOW_NAME_CONTACTS = 1000341;
 	public static final int WINDOW_FEEDER_TRANSFORMER = 1000833;
+	/** Buttons tab: Correction of Reference No -&gt; window 1000349 */
+	public static final int PROCESS_REFERENCE_NO = 1000295;
+	public static final int WINDOW_REFERENCE_NO = 1000349;
+	/** was prt_vid_ErrorMsg_batch2636(2241) */
+	private static final String ERROR_2241 = "Error Code(2241): Batch 26 , 36 consumer COR should be change from Reconnection transaction";
 	/** was prt_vid_ErrorMsg_CU(2188) */
 	private static final String ERROR_2188 = "Error Code(2188): Another Transaction of Customer Updates is already in Queue for this Customer";
 
@@ -83,6 +94,32 @@ public class CUPanelFilter extends SvrProcess {
 			return openCorrNameContacts(filterId(recID));
 		if (pid == PROCESS_FEEDER_TRANSFORMER)
 			return openChangeFeederTrans(filterId(recID));
+		if (pid == PROCESS_REFERENCE_NO)
+			return openCorrReferenceNo(filterId(recID));
+		// Step 5: remaining tabs (code in the tab's own state manager)
+		if (pid == 1000298)
+			return CUNameOwnershipStateManager.openNameOwnership(filterId(recID));
+		if (pid == CUNameOwnershipStateManager.PROCESS_ADD_BG_NAME)
+			return CUNameOwnershipStateManager.addBankGuaranteeNameOwnership(getProcessInfo());
+		if (pid == TariffLoadPanel.PROCESS_TARIFF_LOAD)
+			return TariffLoadPanel.openTariffLoad(filterId(recID));
+		if (pid == TariffLoadPanel.PROCESS_ADD_BANK_GUARANTEE) { // 1002325 (Compiere test id) is not mapped: not on LESCO
+			String msg = TariffLoadPanel.addBankGuarantee(getTable_ID(), recID);
+			ProcessWindowRefresh.refreshAllTabs(getProcessInfo());
+			return msg;
+		}
+		if (pid == 1000329)
+			return pbl_cls_MiscUpdatesDocument.openMiscUpdates(filterId(recID));
+		if (pid == pbl_cls_CUCorporationStateManager.PROCESS_PANEL)
+			return pbl_cls_CUCorporationStateManager.openCorrCorporation(filterId(recID));
+		if (pid == CUMeterServiceRentStateManager.PROCESS_PANEL)
+			return CUMeterServiceRentStateManager.openChangeMeterServiceRent(filterId(recID));
+		if (pid == CUFBRExemptionStateManager.PROCESS_PANEL)
+			return CUFBRExemptionStateManager.openFBRForm(filterId(recID));
+		if (pid == CUFBRExemptionStateManager.PROCESS_ADD_NEWTXT) // button on FBR_ADD_NEWTXT, not on the panel buttons tab
+			return CUFBRExemptionStateManager.addNewTxtExemptioncode(getProcessInfo(), getTable_ID(), getRecord_ID());
+		if (pid == MFEDPanel.PROCESS_ED_GOV)
+			return MFEDPanel.openEdGov(filterId(recID));
 		return CSPanelFilterButton.NOT_PORTED;
 	}
 
@@ -161,6 +198,54 @@ public class CUPanelFilter extends SvrProcess {
 			if (!ok)
 				throw new AdempiereException("Unable to load data");
 			BillInstalmentWindow.open(WINDOW_FEEDER_TRANSFORMER, pbl_cls_FTDocument.T_DETAIL, "CU_NAMECONTACTS_DETAIL_ID", doc.m_int_recID);
+			return "";
+		} finally {
+			pbl_cls_Document.pbl_stc_vid_closeOpen();
+		}
+	}
+
+	// ---------------------------------------------------------------- Correction of Reference No (1000295)
+
+	/**
+	 * was doIt branch 1000295 + pvt_bln_OpenCorrReferenceNo: fill window 1000349 for the customer and open it. Order of Compiere: the
+	 * queue message 2188 wins over the batch 26 / 36 message 2241 (both set the same message, 2188 last).
+	 */
+	private String openCorrReferenceNo(int filterId) {
+		try {
+			int custId = DB.getSQLValue(null, "Select CUSTOMERID from cu_panel_detail where CU_PANEL_FILTER_ID = ?", filterId);
+			if (custId <= 0)
+				throw new AdempiereException("Invalid Customer ID in Customer Details. Press Details first.");
+			int batch = DB.getSQLValue(null, "select cust_b_id_Ref from tbl_md_customers where cust_id = ?", custId);
+			// Check # 1: another Customer Updates transaction of this customer is in the queue (current billing cycle)
+			int inQueue = DB.getSQLValue(null, "SELECT COUNT(*) FROM TBL_DOC_INDEX "
+					+ " inner join TBL_CUSTOMER on doc_id = ucust_doc_id_Ref and doc_currentversion = ucust_version "
+					+ " WHERE doc_doct_id_ref in (9,10,11,12,13,78,129,135,139) " + " AND doc_docs_id_ref in (18,7,59) "
+					+ " AND doc_billcyc_id_ref = (select billcyc_id FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1) "
+					+ " AND UCUST_ID = ?", custId);
+			if (inQueue > 0)
+				throw new AdempiereException(ERROR_2188);
+			if (batch == 26 || batch == 36) // Compiere: message 2241 + dialog "should be process from RCO Transaction"
+				throw new AdempiereException(ERROR_2241);
+			// Check # 2: a Correction of Reference No of this customer is submitted / editing allowed / approved / pending in this cycle
+			int count = DB.getSQLValue(null, "SELECT count(UCUST_ID) FROM tbl_doc_index "
+					+ " inner join TBL_CUSTOMER on doc_id = ucust_doc_id_Ref and doc_currentversion = ucust_version "
+					+ " WHERE doc_doct_id_ref = 10 and doc_docs_id_ref in (18,7,10,59) "
+					+ " AND DOC_BILLCYC_ID_REF = (SELECT BILLCYC_ID FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1 ) "
+					+ " AND UCUST_ID = ?", custId);
+			if (count != 0)
+				throw new AdempiereException("The Customer is Already in Process");
+
+			pbl_cls_ReferenceNoDocument doc = new pbl_cls_ReferenceNoDocument();
+			boolean ok = doc.pbl_bln_StartTransaction();
+			if (ok)
+				ok = doc.pbl_bln_CopyReferenceNoFromCustID(custId);
+			if (ok)
+				ok = doc.pbl_bln_CommitTransaction();
+			else
+				doc.pbl_bln_RollbackTransaction();
+			if (!ok)
+				throw new AdempiereException("Unable to load data");
+			BillInstalmentWindow.open(WINDOW_REFERENCE_NO, pbl_cls_ReferenceNoDocument.T_DETAIL, "CU_NAMECONTACTS_DETAIL_ID", doc.m_int_recID);
 			return "";
 		} finally {
 			pbl_cls_Document.pbl_stc_vid_closeOpen();

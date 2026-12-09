@@ -1737,6 +1737,9 @@ public class GridTable extends AbstractTableModel
 					//	Original == DB
 					|| (oldValue == null && dbValue == null)
 					|| (oldValue != null && oldValue.equals (dbValue))
+					//	LESCO: a YesNo column that is NULL in the DB is read by the grid as false but by the PO as null (LESCO tables
+					//	have many nullable YesNo columns without default, Compiere accepted them): treat false == NULL as unchanged
+					|| (Boolean.FALSE.equals(oldValue) && dbValue == null && field.getDisplayType() == DisplayType.YesNo)
 					//	Target == DB (changed by trigger to new value already)
 					|| (value == null && dbValue == null)
 					|| (value != null && value.equals (dbValue)) 

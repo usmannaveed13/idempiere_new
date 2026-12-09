@@ -25,6 +25,12 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 	/** IntNew - signed whole number (NUMBER); same handling as UnsignedIntNew, negatives allowed */
 	public static final int INT_NEW = 1000149;
 	/**
+	 * UnsignedNumNew - decimal number (NUMBER(p,2..4): load, multiplying factor, readings, rents). Handled as TEXT, the same way the
+	 * window grid already read it: without an entry here iDempiere had no Java class for it (Object), so the PO loaded the
+	 * column as null and every save of a changed value failed with "Could not save changes" (SaveErrorDataChanged).
+	 */
+	public static final int UNSIGNED_NUM_NEW = 10001689;
+	/**
 	 * LString - text. Intentionally OFF (-1) for now: the real AD_Reference_ID (10001663)
 	 * must NOT be set until the LString casts in the LESCO code have been checked.
 	 */
@@ -51,7 +57,7 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 
 	@Override
 	public boolean isText(int displayType) {
-		return displayType == NUM_STRING || displayType == REFERENCE_TYPE || displayType == LSTRING;
+		return displayType == NUM_STRING || displayType == REFERENCE_TYPE || displayType == UNSIGNED_NUM_NEW || displayType == LSTRING;
 	}
 
 	@Override
@@ -93,6 +99,7 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 		switch (displayType) {
 		case NUM_STRING:
 		case REFERENCE_TYPE:
+		case UNSIGNED_NUM_NEW:
 		case LSTRING:
 			return String.class;
 		case UNSIGNED_INT_NEW:
@@ -115,6 +122,8 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 			return "NumString";
 		case REFERENCE_TYPE:
 			return "ReferenceType";
+		case UNSIGNED_NUM_NEW:
+			return "UnsignedNumNew";
 		case UNSIGNED_INT_NEW:
 			return "UnsignedIntNew";
 		case INT_NEW:
