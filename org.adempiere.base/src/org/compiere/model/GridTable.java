@@ -2769,9 +2769,17 @@ public class GridTable extends AbstractTableModel
 				//	Integer, ID, Lookup
 				if (displayType == DisplayType.Integer || (DisplayType.isID(displayType) && !(columnName.equals("EntityType") || columnName.equals("AD_Language"))))
 				{
-					rowData[j] = Integer.valueOf(rs.getInt(j+1));	//	Integer
-					if (rs.wasNull())
+					try {
+						rowData[j] = Integer.valueOf(rs.getInt(j+1));	//	Integer
+						if (rs.wasNull())
+							rowData[j] = null;
+					} catch (SQLException e) {
+						// LESCO: lookup column on a VARCHAR2 DB column with blank DB default ' ' (ORA-17059) = NULL, as in Compiere
+						String s = rs.getString(j+1);
+						if (s != null && !s.trim().isEmpty())
+							throw e;
 						rowData[j] = null;
+					}
 				}
 				//	Number
 				else if (DisplayType.isNumeric(displayType))

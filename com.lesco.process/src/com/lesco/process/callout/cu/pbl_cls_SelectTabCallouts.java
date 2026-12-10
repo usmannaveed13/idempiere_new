@@ -2,6 +2,8 @@ package com.lesco.process.callout.cu;
 
 import static com.lesco.process.callout.cu.CuCalloutUtil.pint;
 
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.util.Properties;
 import java.util.logging.Level;
 
@@ -21,9 +23,11 @@ import org.compiere.util.DB;
  * <li>pbl_str_RecordAddition1: CABLE_OPERATOR_DETAIL_MISC.QUALITY of window 1000372 (line 204)</li>
  * <li>buttonManager_of_FBR: FBR_PANEL_BUTTONS.ISELECTED of window 1001087 (line 676)</li>
  * </ul>
- * Not ported (no AD_Column of the CU windows uses them / other modules): pbl_str_hideTab, pbl_str_RecordAddition,
- * pbl_str_checkFixtureRepetition (New Activation), pbl_str_isCableOperator, pbl_str_SelectCustIDFromRefNo, pbl_str_callout4BGDeletion,
- * buttonManager_of_Name_Ownership.
+ * New Connection Activation (window 1000287): pbl_str_hideTab (newactivation.CABLEOPERATOR), pbl_str_RecordAddition
+ * (CABLE_OPERATER_DETAIL.QUALITY), pbl_str_checkFixtureRepetition (CABLE_OPERATER_DETAIL.FIXTURES).
+ * <p>
+ * Not ported (no AD_Column of the CU windows uses them / other modules): pbl_str_isCableOperator, pbl_str_SelectCustIDFromRefNo,
+ * pbl_str_callout4BGDeletion, buttonManager_of_Name_Ownership.
  * <p>
  * Differences (intended):
  * <ul>
@@ -86,6 +90,102 @@ public class pbl_cls_SelectTabCallouts extends CalloutEngine {
 			}
 		} catch (Exception e) {
 			log.log(Level.WARNING, "pbl_str_RecordAddition1", e); // Compiere: printStackTrace
+		}
+		return "";
+	}
+
+	/**
+	 * newactivation.CABLEOPERATOR (window 1000287, line 18). Ticked: one CABLE_OPERATER_HEADER and one CABLE_OPERATER_DETAIL row are
+	 * inserted for the activation (Oracle sequences cable_operater_header_id / cable_operater_detail_id, SQL as in Compiere); un-ticked:
+	 * those rows are deleted. Then the two cable operator tabs are reloaded (Compiere refreshWindow 11 / 12, by table here) and the tab
+	 * display logic is evaluated again.
+	 * <p>
+	 * Compiere showed / hid the two tabs with GridTab.dynamicDisplayTab (Swing only). iDempiere: AD_Tab.DisplayLogic
+	 * <code>@0|CABLEOPERATOR@=Y</code> on the tabs "cable_operator_header" / "cable_operator_detail" (value of the first tab, so the
+	 * second newactivation tab "Buttons" cannot hide it with an older value); this callout re-evaluates it
+	 * ({@link CuCalloutUtil#evaluateTabs(int)}). The DisplayLogic is an AD change for the lead (see the port report).
+	 */
+	public String pbl_str_hideTab(Properties p_ctx, int p_int_WindowNo, GridTab p_grdTab_mTab, GridField p_grdFld_mField, Object p_obj_value) {
+		if (p_obj_value == null)
+			return "";
+		try {
+			int header_id = pint(p_grdTab_mTab.getValue("NEWACTIVATION_ID"));
+			if (p_obj_value.toString().equalsIgnoreCase("true")) {
+				// Compiere: dynamicDisplayTab(40,11); dynamicDisplayTab(50,12) - show the tabs (AD DisplayLogic in iDempiere)
+				DB.executeUpdateEx("insert into CABLE_OPERATER_HEADER(ad_org_id,ad_client_id,created,createdby,updated,updatedby,isactive,"
+						+ "cable_operater_header_id,NEWACTIVATION_ID)values(0,0,sysdate,0,sysdate,0,'Y',cable_operater_header_id.nextval," + header_id
+						+ ")", null);
+				DB.executeUpdateEx("insert into CABLE_OPERATER_DETAIL(ad_org_id,ad_client_id,created,createdby,updated,updatedby,isactive,"
+						+ "cable_operater_detail_id,NEWACTIVATION_ID)values(0,0,sysdate,0,sysdate,0,'Y',cable_operater_detail_id.nextval," + header_id
+						+ ")", null);
+			} else if (p_obj_value.toString().equalsIgnoreCase("false")) {
+				// Compiere: dynamicDisplayTab(11,40); dynamicDisplayTab(12,50) - hide the tabs
+				DB.executeUpdateEx("delete from CABLE_OPERATER_HEADER where NEWACTIVATION_ID = " + header_id + "", null);
+				DB.executeUpdateEx("delete from CABLE_OPERATER_DETAIL where NEWACTIVATION_ID = " + header_id + "", null);
+			}
+		} catch (Exception e) {
+			log.log(Level.WARNING, "pbl_str_hideTab", e); // Compiere: printStackTrace, return without refresh
+			return "";
+		}
+		CuCalloutUtil.refresh(p_int_WindowNo, p_grdTab_mTab, "CABLE_OPERATER_HEADER", "CABLE_OPERATER_DETAIL");
+		CuCalloutUtil.evaluateTabs(p_int_WindowNo);
+		return "";
+	}
+
+	/**
+	 * CABLE_OPERATER_DETAIL.QUALITY (window 1000287, line 154): the row is saved; quality &gt; 0 adds and saves a new row of the
+	 * activation (the next fixture line). iDempiere: dataNew / dataSave inside the callout as in Compiere (needs a test in the real window).
+	 */
+	public String pbl_str_RecordAddition(Properties p_ctx, int p_int_WindowNo, GridTab p_grdTab_mTab, GridField p_grdFld_mField, Object p_obj_value) {
+		if (p_obj_value == null)
+			return "";
+		p_grdTab_mTab.dataSave(false);
+		try {
+			String quality = p_grdTab_mTab.getValue("QUALITY").toString();
+			String header_id = p_grdTab_mTab.getValue("NEWACTIVATION_ID").toString();
+			if (pint(quality) > 0) {
+				p_grdTab_mTab.dataNew(false);
+				CuCalloutUtil.setTyped(p_grdTab_mTab, "NEWACTIVATION_ID", header_id);
+				p_grdTab_mTab.dataSave(false);
+			}
+		} catch (Exception e) {
+			log.log(Level.WARNING, "pbl_str_RecordAddition", e); // Compiere: printStackTrace
+		}
+		return "";
+	}
+
+	/**
+	 * CABLE_OPERATER_DETAIL.FIXTURES (window 1000287, line 252): when more than one SAVED row of the activation has this fixture, FIXTURES
+	 * and QUALITY are cleared and the error "This FIXTURES is already selected, Plz select another !" is returned (Compiere:
+	 * ADialog.error). Kept as in Compiere: only saved rows are counted (the row being edited counts once it was saved by QUALITY).
+	 */
+	public String pbl_str_checkFixtureRepetition(Properties p_ctx, int p_int_WindowNo, GridTab p_grdTab_mTab, GridField p_grdFld_mField,
+			Object p_obj_value) {
+		if (p_obj_value == null)
+			return "";
+		PreparedStatement ps = null;
+		ResultSet rs = null;
+		try {
+			int count = 0;
+			String header_id = p_grdTab_mTab.getValue("NEWACTIVATION_ID").toString();
+			String fixture = p_grdTab_mTab.getValue("FIXTURES").toString();
+			String Qry = "select FIXTURES from CABLE_OPERATER_DETAIL where NEWACTIVATION_ID=" + CuCalloutUtil.sqlVal(header_id);
+			ps = DB.prepareStatement(Qry, null);
+			rs = ps.executeQuery();
+			while (rs.next()) {
+				String ins_fixture = rs.getString(1);
+				if (ins_fixture != null && ins_fixture.equals(fixture))
+					count++;
+			}
+			if (count > 1) {
+				p_grdTab_mTab.setValue("FIXTURES", null);
+				p_grdTab_mTab.setValue("QUALITY", null);
+				return "This FIXTURES is already selected, Plz select another !";
+			}
+		} catch (Exception e) {
+			log.log(Level.WARNING, "pbl_str_checkFixtureRepetition", e); // Compiere: printStackTrace
+		} finally {
+			DB.close(rs, ps);
 		}
 		return "";
 	}

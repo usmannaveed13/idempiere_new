@@ -940,9 +940,21 @@ public class CompositeADTabbox extends AbstractADTabbox
 			// Ahmad Raza: When the user navigates to a different header record in Consolidated View,
 			// refresh all stacked child-tab panels so their data reflects the new record.
 			// Without this, the detail sections would keep showing data from the previous record.
+			if (tabPanel == headerTab && consolidatedView && headerTab.getDetailPane() != null
+					&& headerTab.getGridTab().isNew() && isLescoAutoNewWindow()) {
+				// LESCO: remember a new header record, so its detail tabs get empty rows once it is saved, and save it by itself
+				// as soon as all its mandatory fields are filled (Compiere saved it when the user went to a detail tab)
+				consolidatedHeaderWasNew = true;
+				if (e.getChangedColumn() != -1 && isMandatoryComplete(headerTab.getGridTab()))
+					autoSaveConsolidatedHeader();
+			}
 			if (tabPanel == headerTab && e.getChangedColumn() == -1
 				&& consolidatedView && headerTab.getDetailPane() != null) {
 				headerTab.getDetailPane().activateAllConsolidatedPanels();
+				if (consolidatedHeaderWasNew && !headerTab.getGridTab().isNew() && headerTab.getGridTab().getRecord_ID() > 0) {
+					consolidatedHeaderWasNew = false;
+					autoNewConsolidatedDetailTabs();
+				}
 				return;
 			}
 
@@ -1021,7 +1033,104 @@ public class CompositeADTabbox extends AbstractADTabbox
 		}
 		return null;
 	}
-	
+
+	/** LESCO: the header record shown in Consolidated View is a new, not yet saved record */
+	private boolean consolidatedHeaderWasNew = false;
+	/** LESCO: an automatic header save is already posted */
+	private boolean consolidatedAutoSavePosted = false;
+
+	/**
+	 * LESCO: windows whose Consolidated View creates detail rows for a new header record by itself. AD_SysConfig
+	 * LESCO_CV_AUTONEW_WINDOWS (comma separated AD_Window_IDs), default 1000110 (New Connection Application).
+	 */
+	private boolean isLescoAutoNewWindow() {
+		String list = org.compiere.model.MSysConfig.getValue("LESCO_CV_AUTONEW_WINDOWS", "1000110",
+				Env.getAD_Client_ID(Env.getCtx()));
+		String windowId = String.valueOf(headerTab.getGridTab().getAD_Window_ID());
+		for (String id : list.split(",")) {
+			if (id.trim().equals(windowId))
+				return true;
+		}
+		return false;
+	}
+
+	/** LESCO: true when every mandatory field of the current row (except key, virtual and button fields) has a value */
+	private static boolean isMandatoryComplete(GridTab gridTab) {
+		for (GridField field : gridTab.getFields()) {
+			if (!field.isMandatory(true) || field.isKey() || field.isVirtualColumn()
+					|| field.getDisplayType() == org.compiere.util.DisplayType.Button)
+				continue;
+			Object value = gridTab.getValue(field);
+			if (value == null || value.toString().length() == 0)
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * LESCO Consolidated View: saves the NEW header record as soon as all its mandatory fields are filled, so the user does not
+	 * have to press Save before typing in the detail tabs. Deferred (echo event) so it does not run inside the field change.
+	 */
+	private void autoSaveConsolidatedHeader() {
+		if (consolidatedAutoSavePosted || !(headerTab instanceof Component))
+			return;
+		consolidatedAutoSavePosted = true;
+		final Component target = (Component) headerTab;
+		final String eventName = "onLescoConsolidatedAutoSave";
+		target.addEventListener(eventName, new EventListener<Event>() {
+			@Override
+			public void onEvent(Event event) throws Exception {
+				target.removeEventListener(eventName, this);
+				consolidatedAutoSavePosted = false;
+				GridTab gridTab = headerTab.getGridTab();
+				if (consolidatedView && gridTab.isNew() && isMandatoryComplete(gridTab))
+					gridTab.dataSave(true);
+			}
+		});
+		Events.echoEvent(eventName, target, null);
+	}
+
+	/**
+	 * LESCO Consolidated View: after a NEW header record is saved (e.g. New Connection Application, window 1000110) its detail
+	 * tabs have no rows, so their fields cannot take input and the Submit process finds no detail record. Compiere created the
+	 * detail record when the user went to the tab ("Automatic New Record"). This starts an empty new row in every visible,
+	 * insertable single-row detail tab that has no rows. Runs after the detail tabs were re-queried (echo event). An empty row
+	 * the user does not type in is not saved (needSave only counts real changes). Existing header records are not touched.
+	 * Only for the windows of {@link #isLescoAutoNewWindow()}.
+	 */
+	private void autoNewConsolidatedDetailTabs() {
+		final DetailPane detailPane = headerTab.getDetailPane();
+		if (detailPane == null || !(headerTab instanceof Component))
+			return;
+		final Component target = (Component) headerTab;
+		final String eventName = "onLescoConsolidatedAutoNew";
+		target.addEventListener(eventName, new EventListener<Event>() {
+			@Override
+			public void onEvent(Event event) throws Exception {
+				target.removeEventListener(eventName, this);
+				if (!consolidatedView || headerTab.getGridTab().isNew())
+					return;
+				for (int i = 0; i < detailPane.getTabcount(); i++) {
+					IADTabpanel tabPanel = detailPane.getADTabpanel(i);
+					if (tabPanel == null || tabPanel instanceof ADSortTab)
+						continue;
+					GridTab gridTab = tabPanel.getGridTab();
+					if (gridTab == null || gridTab.getTabLevel() != headerTab.getGridTab().getTabLevel() + 1
+							|| !gridTab.isSingleRow() || gridTab.isReadOnly() || !gridTab.isInsertRecord() || !gridTab.isDisplayed())
+						continue;
+					if (!gridTab.isOpen())
+						tabPanel.query();
+					if (gridTab.getRowCount() != 0 || !gridTab.dataNew(false))
+						continue;
+					// a row with nothing mandatory left to fill (e.g. the Buttons tab) is saved at once, so its buttons have a record
+					if (isMandatoryComplete(gridTab))
+						gridTab.dataSave(true);
+				}
+			}
+		});
+		Events.echoEvent(eventName, target, null);
+	}
+
 	/**
 	 * LESCO Consolidated View: all detail tabs are shown at once, but iDempiere saves only the header and the SELECTED detail tab
 	 * before a button process runs. A change typed in another detail tab (e.g. Feeder / Transformer of window 1000833 while the

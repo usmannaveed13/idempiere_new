@@ -28,6 +28,8 @@ import com.lesco.process.util.cu.pbl_cls_MutiplyingFactorDocument;
 import com.lesco.process.util.cu.pbl_cls_EdGovDocument;
 import com.lesco.process.util.cu.pbl_cls_CCDocument;
 import com.lesco.process.util.cu.tariff.TariffLoadQueue;
+import com.lesco.process.util.cu.nca.ActApproveQueue;
+import com.lesco.process.util.cu.nca.NcaQueue;
 import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
 import com.lesco.process.util.cu.pbl_cls_MeterServiceDocument;
 import com.lesco.process.util.cu.pbl_cls_FBRExemptionDocument;
@@ -45,8 +47,9 @@ import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
  * Ported for document types 9 (Name/Contacts), 10 (Reference No), 11 (Ownership), 12 (Tariff/Load), 13 (Misc), 78 (Meter Info /
  * Multiplying Factor), 129 (ED &amp; Govt), 130 (Feeder &amp; Transformer), 131 (Corporation), 139 (Meter/Service Rent) and
  * 164 (FBR Tax Exemption) (see CustomerUpdatesFilter.isPorted): if a ticked row has
- * another type, a message is shown and nothing is changed. The other buttons of the class (Connection Activation, Re-Open Application,
- * Supervise, Remarks) are not ported.
+ * another type, a message is shown and nothing is changed. Step 6 (New Connection): type 2 New Connection Application (Reject) and
+ * type 3 Connection Activation (Approve / Reject / Allow Edit); button 1000224 Connection Activation (util.cu.nca.NcaQueue) and
+ * 1000274 Re-Open Application (Finalized Customer Updates window, not in the local DB). Supervise and Remarks are not ported.
  * <p>
  * Differences to Compiere: Record_ID (CUQUEUE_BUTTONS_ID) is mapped to the filter id; errors are raised as messages (Compiere returned
  * no text for a failed Reject); after the action the button counters are recalculated (Compiere left them as they were). Same SQL
@@ -78,6 +81,19 @@ public class CUQueueStateManager extends SvrProcess {
 		m_int_recID = CuQueueButtons.filterId(table, getRecord_ID());
 		if (log.isLoggable(Level.INFO))
 			log.info("pid=" + pid + " Record_ID=" + getRecord_ID() + " CUQUEUE_FILTER_ID=" + m_int_recID + " user=" + m_int_UsrId);
+		if (pid == NcaQueue.PROCESS_CONNECTION_ACTIVATION) { // queue button "Connection Activation": application -> window 1000287
+			try {
+				return NcaQueue.connectionActivation(m_int_recID, m_int_UsrId);
+			} finally {
+				try {
+					CuQueueButtons.update(m_int_recID);
+				} catch (Exception e) {
+					log.log(Level.WARNING, "button counters", e);
+				}
+			}
+		}
+		if (pid == NcaQueue.PROCESS_REOPEN_APPLICATION) // Finalized Customer Updates window (not in the local DB yet): Record_ID as is
+			return NcaQueue.reopenApplication(getRecord_ID());
 		if (pid != PROCESS_REJECT && pid != PROCESS_ALLOW_EDIT && pid != PROCESS_APPROVE)
 			return CSPanelFilterButton.NOT_PORTED;
 
@@ -251,6 +267,17 @@ public class CUQueueStateManager extends SvrProcess {
 					bln_IsExecuted = d.pbl_bln_ApproveFT(docId);
 				thisDoc = d;
 				approveError = d.AproveError;
+			} else if (doct == ActApproveQueue.DOCT_CONNECTION_ACTIVATION) {
+				// Compiere: reference no check ends the whole Approve (return false); documents approved before stay approved
+				String err = ActApproveQueue.queueChecks(docId);
+				if (err != null) {
+					m_pvt_str_Errors += err;
+					return new int[] { 0, approved };
+				}
+				ActApproveQueue.Result ca = ActApproveQueue.approve(docId, m_int_UsrId);
+				bln_IsExecuted = ca.executed;
+				thisDoc = ca.doc;
+				approveError = ca.approveError;
 			} else {
 				log.warning("Approve of document type " + doct + " is not ported, skipped: " + docId);
 				continue;

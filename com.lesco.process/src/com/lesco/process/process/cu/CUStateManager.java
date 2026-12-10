@@ -6,13 +6,22 @@ import org.compiere.model.MTable;
 import org.compiere.process.SvrProcess;
 import org.compiere.util.DB;
 
+import com.lesco.process.process.cm.ErrorDescription;
+import com.lesco.process.process.cm.pbl_cls_Document;
 import com.lesco.process.process.cs.CSPanelFilterButton;
+import com.lesco.process.util.cu.nca.ActivationActions;
+import com.lesco.process.util.cu.nca.ActivationSubmit;
+import com.lesco.process.util.cu.nca.NewApplicationButtons;
 import com.lesco.process.util.ProcessWindowRefresh;
 import com.lesco.process.util.cu.CuQueueButtons;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.CUStateManager</code> (E:\lesco), buttons Select All (1001581) and Unselect All (1001583)
  * of window 1000304 "Customer Updates Queue": ticks / unticks every queue row of the filter.
+ * <p>
+ * New Connection (Step 6): window 1000110 buttons Submit Application (1000055) and Connection Activation (1000057), see
+ * util.cu.nca.NewApplicationButtons; window 1000287 buttons Submit (1000074, util.cu.nca.ActivationSubmit), Reject (1000220),
+ * Allow Edit (1000223) and Approve (1000263) (util.cu.nca.ActivationActions).
  * <p>
  * Differences to Compiere: Record_ID (CUQUEUE_BUTTONS_ID) is mapped to the filter id, and afterwards the button counters are
  * recalculated (Compiere left them as they were, so Approve / Reject stayed read-only until a row was clicked).
@@ -29,6 +38,28 @@ public class CUStateManager extends SvrProcess {
 	@Override
 	protected String doIt() throws Exception {
 		int pid = getProcessInfo().getAD_Process_ID();
+		// New Connection Application (window 1000110, Record_ID = NEW_BUTTONS_ID) and New Connection Activation (window 1000287,
+		// Record_ID = NEWACTIVATION_ID): Compiere CUStateManager branches 1000055, 1000057, 1000074, 1000220, 1000223, 1000263
+		if (pid == NewApplicationButtons.PROCESS_SUBMIT_APPLICATION || pid == NewApplicationButtons.PROCESS_CONNECTION_ACTIVATION
+				|| pid == ActivationSubmit.PROCESS_SUBMIT || pid == ActivationActions.PROCESS_REJECT || pid == ActivationActions.PROCESS_ALLOW_EDIT
+				|| pid == ActivationActions.PROCESS_APPROVE) {
+			ErrorDescription.pbl_bln_PrepareErrors();
+			try {
+				if (pid == NewApplicationButtons.PROCESS_SUBMIT_APPLICATION)
+					return NewApplicationButtons.submitApplication(getProcessInfo(), getTable_ID(), getRecord_ID(), getAD_User_ID());
+				if (pid == NewApplicationButtons.PROCESS_CONNECTION_ACTIVATION)
+					return NewApplicationButtons.connectionActivation(getProcessInfo(), getTable_ID(), getRecord_ID(), getAD_User_ID());
+				if (pid == ActivationSubmit.PROCESS_SUBMIT)
+					return ActivationSubmit.submit(getProcessInfo(), getRecord_ID(), getAD_User_ID());
+				if (pid == ActivationActions.PROCESS_REJECT)
+					return ActivationActions.reject(getProcessInfo(), getRecord_ID(), getAD_User_ID());
+				if (pid == ActivationActions.PROCESS_ALLOW_EDIT)
+					return ActivationActions.allowEdit(getProcessInfo(), getRecord_ID(), getAD_User_ID());
+				return ActivationActions.approve(getProcessInfo(), getRecord_ID(), getAD_User_ID());
+			} finally {
+				pbl_cls_Document.pbl_stc_vid_closeOpen();
+			}
+		}
 		if (pid != PROCESS_SELECT_ALL && pid != PROCESS_UNSELECT_ALL)
 			return CSPanelFilterButton.NOT_PORTED;
 		String table = getTable_ID() > 0 ? MTable.getTableName(getCtx(), getTable_ID()) : null;

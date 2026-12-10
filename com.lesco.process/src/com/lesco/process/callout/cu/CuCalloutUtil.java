@@ -197,4 +197,52 @@ public final class CuCalloutUtil {
 			return 0;
 		}
 	}
+
+	/**
+	 * Compiere mTab.getGWindow().getTab(index): the tab with this index of the same window (null when there is none). Used for
+	 * getTab(0) = the header tab (first tab) of the New Connection windows.
+	 */
+	public static GridTab tab(GridTab mTab, int index) {
+		try {
+			GridWindow gw = mTab.getGridWindow();
+			if (gw != null && index >= 0 && index < gw.getTabCount())
+				return gw.getTab(index);
+		} catch (Exception e) {
+			log.log(Level.WARNING, "tab " + index, e);
+		}
+		return null;
+	}
+
+	/**
+	 * Compiere mTab.getGWindow().getOtherTabValue(index, column) by tab INDEX (the tabs of the New Connection windows are keyed by
+	 * NEWACTIVATION_ID, so {@link #otherTabValue(GridTab, String, String, int)} does not fit). null when the tab is missing or empty.
+	 */
+	public static Object tabValue(GridTab mTab, int index, String column) {
+		GridTab t = tab(mTab, index);
+		if (t == null || t.getRowCount() <= 0)
+			return null;
+		return t.getValue(column);
+	}
+
+	/**
+	 * Re-evaluate the AD_Tab.DisplayLogic of all tabs of the window (tab visibility) - the iDempiere replacement of Compiere
+	 * GridTab.dynamicDisplayTab(..). Must run on the UI thread (callouts do).
+	 */
+	public static void evaluateTabs(int windowNo) {
+		try {
+			ADWindow window = ADWindow.get(windowNo);
+			if (window == null || window.getADWindowContent() == null)
+				return;
+			IADTabbox tabbox = window.getADWindowContent().getADTab();
+			tabbox.evaluate(null);
+			for (int i = 0; i < tabbox.getTabCount(); i++) {
+				IADTabpanel panel = tabbox.getADTabpanel(i);
+				DetailPane detail = panel == null ? null : panel.getDetailPane();
+				if (detail != null && detail.isConsolidatedMode())
+					detail.activateAllConsolidatedPanels();
+			}
+		} catch (Exception e) {
+			log.log(Level.WARNING, "Could not re-evaluate the tab display logic", e);
+		}
+	}
 }

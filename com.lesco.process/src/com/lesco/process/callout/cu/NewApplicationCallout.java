@@ -26,6 +26,19 @@ import com.lesco.process.util.cu.pbl_cls_DBChecks;
  * added at seq 80 of window 1000383, Compiere's indexes 7/8/9 of SetTarif point one tab too early (Bank Guarantee, Meter Changed,
  * Removed General - Removed Industrial was not reloaded). In window 1000372 none of these tables is a tab, so nothing is reloaded there
  * (Compiere reloaded unrelated tabs). The "hide tab" branches of Compiere only printed text and are not ported.
+ * <p>
+ * New Connection windows 1000110 "New Connection Application" / 1000287 "New Connection Activation":
+ * <ul>
+ * <li>Address, CustomerName, NICNo: Compiere showed ADialog.error; here the message is the callout return value (iDempiere shows it as
+ * error, the value stays as in Compiere).</li>
+ * <li>SetTarif (newapplication.CONNECTIONTYPE of 1000110): same method as above. Kept as in Compiere: newapplication has no
+ * CU_NAMECONTACTS_DETAIL_ID, so the method stops in its try block before TARIFF is set (nothing happens).</li>
+ * <li>SetTarifActivation (newactivation.CONNECTIONTYPE), Clear_SCC_ITCode (newactivation.TARIFF).</li>
+ * <li>SetArea, SetBlock, RelationType: same methods as above.</li>
+ * <li>AD_Column newapplication.OTHERCHARGES names "OtherCharges": this method does not exist in Compiere.jar (checked with javap), the
+ * field is not displayed (AD_Field.IsDisplayed=N), so it is not ported.</li>
+ * <li>load, AppNo, Clear_SCC_ITCode_EVS: not used by an active AD_Column of these windows, not ported.</li>
+ * </ul>
  */
 public class NewApplicationCallout extends CalloutEngine {
 
@@ -120,6 +133,103 @@ public class NewApplicationCallout extends CalloutEngine {
 		} catch (Exception e) {
 			log.log(Level.WARNING, "Clear_SCC_ITCode_forTrf_change", e); // Compiere: printStackTrace
 		}
+		return "";
+	}
+
+	/**
+	 * newactivation.CONNECTIONTYPE (window 1000287): TARIFF = the tariff with the lowest code of the connection type (1: trf_type 1 or 3,
+	 * 2: 2 or 3, else 3), which fires Clear_SCC_ITCode. The Compiere "hide tab General / MDI" branches only printed text.
+	 */
+	public String SetTarifActivation(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		int conn_type = CuCalloutUtil.pint(value); // Compiere: outside the try
+		String where_Query;
+		if (conn_type == 1)
+			where_Query = " where trf_type=1 OR trf_type=3";
+		else if (conn_type == 2)
+			where_Query = " where trf_type=2 OR trf_type=3";
+		else
+			where_Query = " where trf_type=3";
+		try {
+			Map<String, Object> row = pbl_cls_DBChecks
+					.pbl_stc_map_firstRow("select trf_id from TBL_MD_TARIFFS where trf_code=(select min(trf_code) from TBL_MD_TARIFFS" + where_Query + ")");
+			if (row != null && row.get("TRF_ID") != null)
+				CuCalloutUtil.setTyped(mTab, "TARIFF", row.get("TRF_ID").toString()); // Compiere: rs.getString(1)
+		} catch (Exception e) {
+			log.log(Level.WARNING, "SetTarifActivation", e); // Compiere: printStackTrace
+		}
+		return "";
+	}
+
+	/**
+	 * newactivation.TARIFF (window 1000287; AD also on the read-only window 1000309): SEASONALCODE and INCOMETAXCODE are cleared. Windows
+	 * 1000383 / 1000729 (not configured there in the AD, kept as in Compiere): the meters are marked as changed when the number of time
+	 * slices or the connection type differs from the customer's, always when the customer's old tariff code is 66, and unmarked again
+	 * (plus CU_Tariff_NoOfMeters.FLAG 0) when it changed and the new tariff code is 66. The "hide tab" branches only printed text.
+	 * Compiere refreshWindow 9 / 10 and 7 - 12: the tabs of the changed tables are reloaded (none of them is a tab of 1000287).
+	 */
+	public String Clear_SCC_ITCode(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		mTab.setValue("SEASONALCODE", null);
+		mTab.setValue("INCOMETAXCODE", null);
+		CuCalloutUtil.refresh(WindowNo, mTab, "MU_GENERALMETERS_R", "MU_INDUSTRIALMETERS_R");
+		int Window_ID = mTab.getAD_Window_ID();
+		try {
+			int tariff_id = CuCalloutUtil.pint(mTab.getValue("TARIFF"));
+			int tariff_code = firstInt("select trf_code from TBL_MD_TARIFFS where trf_id=" + tariff_id, 0);
+			if (Window_ID == 1000383 || Window_ID == 1000729) {
+				int ParentId = CuCalloutUtil.pint(mTab.getValue("CU_NAMECONTACTS_DETAIL_ID"));
+				int Customer_ID = pbl_cls_DBChecks
+						.pbl_stc_str_getIntFromSelectQuery("SELECT CUSTOMERID FROM CU_NAMECONTACTS_DETAIL WHERE cu_namecontacts_detail_id=" + ParentId);
+				int old_Conn_Type = pbl_cls_DBChecks
+						.pbl_stc_str_getIntFromSelectQuery("SELECT CUST_CONNECTIONTYPE FROM TBL_MD_CUSTOMERS WHERE cust_id=" + Customer_ID);
+				int new_Conn_Type = CuCalloutUtil.pint(mTab.getValue("CONNECTIONTYPE"));
+				int old_tariff_code = firstInt(
+						"select trf_code from TBL_MD_CUSTOMERS  inner join tbl_md_tariffs on trf_id = cust_trf_id_ref where CUST_id=" + Customer_ID, 0);
+				int new_trf_ts = firstInt("select TRF_NOOFTIMESLICES from tbl_md_tariffs where TRF_CODE=" + tariff_code, 0);
+				int old_trf_ts = firstInt("select TRF_NOOFTIMESLICES from tbl_md_tariffs where TRF_CODE=" + old_tariff_code, 0);
+				markMeters(ParentId, !(new_trf_ts == old_trf_ts && old_Conn_Type == new_Conn_Type));
+				if (old_tariff_code == 66)
+					markMeters(ParentId, true);
+				if ((new_trf_ts != old_trf_ts || old_Conn_Type != new_Conn_Type) && tariff_code == 66) {
+					DB.executeUpdateEx("update CU_Tariff_NoOfMeters set FLAG = 0 where CU_NAMECONTACTS_DETAIL_ID = " + ParentId + " ", null);
+					markMeters(ParentId, false);
+				}
+				CuCalloutUtil.refresh(WindowNo, mTab, "CU_Tariff_MeterChanged", "MU_GENERALMETERS_R", "MU_INDUSTRIALMETERS_R",
+						"CU_Tariff_NoOfMeters", "MU_GeneralMeters");
+			}
+		} catch (Exception e) {
+			log.log(Level.WARNING, "Clear_SCC_ITCode", e); // Compiere: printStackTrace
+		}
+		return "";
+	}
+
+	/** Name (newapplication / new_personalinfo): an empty name gives the error "Consumer Name must be given" (Compiere: ADialog.error) */
+	public String CustomerName(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		if (value.toString().trim().equals(""))
+			return "Consumer Name must be given";
+		return "";
+	}
+
+	/** ADDRESSLINE1: an empty address gives the error "Address Line 1 must be given" (Compiere: ADialog.error) */
+	public String Address(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		if (value.toString().trim().equals(""))
+			return "Address Line 1 must be given";
+		return "";
+	}
+
+	/** act_connectioninfo.NIC: fewer than 15 characters gives the error "INVALID LENGTH of NIC Number...." (Compiere: ADialog.error) */
+	public String NICNo(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		if (value.toString().trim().length() < 15)
+			return "INVALID LENGTH of NIC Number....";
 		return "";
 	}
 

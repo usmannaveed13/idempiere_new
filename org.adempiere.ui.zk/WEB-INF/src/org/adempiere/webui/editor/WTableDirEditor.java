@@ -396,7 +396,14 @@ ContextMenuListener, IZoomableEditor
     	if (onselecting) {
     		return;
     	}
-    	
+
+    	// LESCO: a Table lookup whose key column does not end with _ID (e.g. AVU_MT_LIST.MT_METERRANGE) has TEXT keys, but the
+    	// column value is a NUMBER after a reload; without this the value was "not in list" and reset to null (Compiere kept it)
+    	if ((value instanceof Integer || value instanceof BigDecimal) && lookup instanceof MLookup
+    			&& ((MLookup) lookup).getLookupInfo() != null && ((MLookup) lookup).getLookupInfo().KeyColumn != null
+    			&& !((MLookup) lookup).getLookupInfo().KeyColumn.endsWith("_ID"))
+    		value = value instanceof BigDecimal ? ((BigDecimal) value).stripTrailingZeros().toPlainString() : value.toString();
+
     	if (value != null && (value instanceof Integer || value instanceof String || value instanceof Timestamp || value instanceof BigDecimal))
         {
 

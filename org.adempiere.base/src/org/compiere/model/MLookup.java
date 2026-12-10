@@ -194,6 +194,8 @@ public final class MLookup extends Lookup implements Serializable
 		
 		//	try cache
 		NamePair retValue = (NamePair)m_lookup.get(key);
+		if (retValue == null && lescoContainsAsText(key))	// LESCO: number value, text-keyed list (see lescoContainsAsText)
+			retValue = (NamePair)m_lookup.get(lescoKeyAsText(key));
 		if (retValue != null)
 			return retValue;
 
@@ -204,6 +206,8 @@ public final class MLookup extends Lookup implements Serializable
 			loadComplete();
 			// try again after loading completed
 			retValue = (NamePair)m_lookup.get(key);
+			if (retValue == null && lescoContainsAsText(key))
+				retValue = (NamePair)m_lookup.get(lescoKeyAsText(key));
 			if (retValue != null)
 				return retValue;
 		}
@@ -224,6 +228,22 @@ public final class MLookup extends Lookup implements Serializable
 	 */
 	public NamePair get(Object key) {
 		return get(key, true);
+	}
+
+	/**
+	 * LESCO: a Table lookup whose key column does not end with _ID (e.g. AVU_MT_LIST.MT_METERRANGE,
+	 * AVU_MULFACT_LIST.MTD_MULTIPLYINGFACTORVALUE) is keyed by text, but the column value is a number after a reload.
+	 * Without this the value was "not in the list" and GridField.validateValue cleared it (Compiere kept it).
+	 */
+	private boolean lescoContainsAsText(Object key) {
+		if (!(key instanceof Number))
+			return false;
+		return m_lookup.containsKey(lescoKeyAsText(key));
+	}
+
+	/** LESCO: text form of a number key (BigDecimal without trailing zeros) */
+	private static String lescoKeyAsText(Object key) {
+		return key instanceof java.math.BigDecimal ? ((java.math.BigDecimal) key).stripTrailingZeros().toPlainString() : key.toString();
 	}
 
 	/**
@@ -283,7 +303,7 @@ public final class MLookup extends Lookup implements Serializable
 	public boolean containsKey (Object key)
 	{
 		//should check direct too
-		if (m_lookup.containsKey(key))
+		if (m_lookup.containsKey(key) || lescoContainsAsText(key))
 			return true;
 		else {
 			if (m_lookup.size() > 0)
@@ -300,7 +320,7 @@ public final class MLookup extends Lookup implements Serializable
 	public boolean containsKeyNoDirect (Object key)
 	{
 		//should check direct too
-		if (m_lookup.containsKey(key))
+		if (m_lookup.containsKey(key) || lescoContainsAsText(key))
 			return true;
 		else {
 			if (m_lookup.size() > 0)

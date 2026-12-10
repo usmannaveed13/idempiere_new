@@ -68,6 +68,8 @@ public class CustomerUpdatesFilter extends SvrProcess {
 	public static final int DOCT_CORPORATION = 131;
 	public static final int DOCT_METER_SERVICE_RENT = 139;
 	public static final int DOCT_FBR = 164;
+	public static final int DOCT_NEW_APPLICATION = 2;
+	public static final int DOCT_CONNECTION_ACTIVATION = 3;
 	private static final int WINDOW_EDIT_NC = 1000341, WINDOW_EDIT_FT = 1000833, WINDOW_EDIT_REFNO = 1000349;
 	private static final int WINDOW_VIEW_NC = 1000734, WINDOW_VIEW_FT = 1000835, WINDOW_VIEW_REFNO = 1000736;
 
@@ -75,7 +77,8 @@ public class CustomerUpdatesFilter extends SvrProcess {
 	public static boolean isPorted(int doct) {
 		return doct == DOCT_NAME_CONTACTS || doct == DOCT_REFERENCE_NO || doct == DOCT_FEEDER_TRANSFORMER
 				|| doct == CUNameOwnershipStateManager.DOCT_NAME_OWNERSHIP || doct == DOCT_MULTIPLYING_FACTOR || doct == DOCT_ED_GOVT
-				|| doct == DOCT_TARIFF_LOAD || doct == DOCT_MISC_UPDATES || doct == DOCT_CORPORATION || doct == DOCT_METER_SERVICE_RENT || doct == DOCT_FBR;
+				|| doct == DOCT_TARIFF_LOAD || doct == DOCT_MISC_UPDATES || doct == DOCT_CORPORATION || doct == DOCT_METER_SERVICE_RENT || doct == DOCT_FBR
+				|| doct == DOCT_NEW_APPLICATION || doct == DOCT_CONNECTION_ACTIVATION;
 	}
 
 	/** Oracle sequence used by Compiere in "CUQUEUE_ID.nextval" */
@@ -324,6 +327,8 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
 		if (type.equals("Change of Meter Information")) // Compiere: own branch, no status check, windows 1000722 / 1000724
 			return MFEDViewDetails.openMultiplyingFactorFromQueue(filterId, edit);
+		if (doct == com.lesco.process.util.cu.nca.NewAppViewDetails.DOCT_NEW_APPLICATION) // view details only (window 1000321)
+			return com.lesco.process.util.cu.nca.NewAppViewDetails.openFromQueue(filterId, docId, edit);
 		if (type.equals("Occupant CNIC") || !isPorted(doct))
 			throw new AdempiereException((edit ? "Edit" : "View Details") + " of '" + type + "' is not ported to iDempiere yet. Nothing was changed.");
 		if (edit) {
@@ -335,6 +340,8 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		pbl_cls_Document doc = new pbl_cls_Document();
 		if (!doc.pbl_bln_StartTransaction())
 			throw new AdempiereException(cannot + ": Transaction Could not be Started!");
+		if (doct == com.lesco.process.util.cu.nca.ActViewDetails.DOCT_CONNECTION_ACTIVATION) // windows 1000287 / 1000309
+			return com.lesco.process.util.cu.nca.ActViewDetails.openFromQueue(doc, filterId, docId, edit);
 		pbl_cls_CU_ViewDetails loader = new pbl_cls_CU_ViewDetails();
 		int canSubmit = edit ? 1 : 0; // 1 = Editing Allowed, 0 = view details
 		boolean ok;

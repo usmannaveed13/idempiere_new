@@ -1958,7 +1958,7 @@ public abstract class PO
 		try
 		{
 			if (clazz == Integer.class)
-				m_oldValues[index] = decrypt(index, Integer.valueOf(rs.getInt(columnName)));
+				m_oldValues[index] = decrypt(index, lescoGetInteger(rs, columnName));
 			else if (clazz == BigDecimal.class)
 				m_oldValues[index] = decrypt(index, rs.getBigDecimal(columnName));
 			else if (clazz == Boolean.class)
@@ -2014,6 +2014,21 @@ public abstract class PO
 			}
 		}
 		return success;
+	}
+
+	/**
+	 * LESCO: read an Integer column. A lookup (Table) AD column can sit on a VARCHAR2 DB column whose DB default is ' '
+	 * (e.g. newapplication.AREA2); getInt fails on it (ORA-17059). A blank value is read as NULL, as Compiere did.
+	 */
+	private static Integer lescoGetInteger(ResultSet rs, String columnName) throws SQLException {
+		try {
+			return Integer.valueOf(rs.getInt(columnName));
+		} catch (SQLException e) {
+			String s = rs.getString(columnName);
+			if (s == null || s.trim().isEmpty())
+				return null;
+			throw e;
+		}
 	}
 
 

@@ -19,8 +19,9 @@ import com.lesco.webui.editor.WPart1DropdownEditor;
 import com.lesco.webui.editor.WReferenceTypeEditor;
 
 /**
- * Editor factory for LESCO editors. Answers ONLY for ReferenceType (10001664), the whitelisted buttons and
- * the Batch field of the Customer Services Queue; returns null otherwise so the normal factory chain continues.
+ * Editor factory for LESCO editors. Answers ONLY for ReferenceType (10001664), the text types NumString (10001972)
+ * and UnsignedNumNew (10001689), the whitelisted buttons and the Batch field of the Customer Services Queue;
+ * returns null otherwise so the normal factory chain continues.
  * Registered with service.ranking=100 (DefaultEditorFactory = 0 and never returns null).
  */
 public class LescoEditorFactory implements IEditorFactory {
@@ -56,6 +57,11 @@ public class LescoEditorFactory implements IEditorFactory {
 			return items == null ? null
 					: new WPart1DropdownEditor(gridField, items, tableEditor, editorConfiguration).asIntegerValue();
 		}
+		// LESCO text display types NumString (Cell, Phone, Fax, NTN, GST No.) and UnsignedNumNew (Load, readings): iDempiere's default
+		// factory does not know them and gives the read-only WUnknownEditor, so such fields could not be typed into in child tabs
+		if (gridField != null && (gridField.getDisplayType() == LescoDisplayTypeFactory.NUM_STRING
+				|| gridField.getDisplayType() == LescoDisplayTypeFactory.UNSIGNED_NUM_NEW))
+			return new WStringEditor(gridField, tableEditor, editorConfiguration);
 		if (gridField == null || gridField.getDisplayType() != LescoDisplayTypeFactory.REFERENCE_TYPE)
 			return null;
 		try {
