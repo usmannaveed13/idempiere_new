@@ -1706,6 +1706,21 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
 	}
 
 	/**
+	 * LESCO: selects "Consolidated View" (true) or "Tab View" (false) in the view-mode dropdown without firing ON_SELECT.
+	 * The caller applies the view itself (AbstractADWindowContent.onViewModeChange).
+	 * @param consolidated true for Consolidated View
+	 */
+	public void selectViewMode(boolean consolidated) {
+		if (fViewMode == null) return;
+		for (int i = 0; i < fViewMode.getItemCount(); i++) {
+			if ((consolidated ? "consolidated" : "tab").equals(fViewMode.getItemAtIndex(i).getValue())) {
+				fViewMode.setSelectedIndex(i);
+				return;
+			}
+		}
+	}
+
+	/**
 	 * Set selected user query to first default user query (if any)
 	 * @return true if there's a default user query
 	 */

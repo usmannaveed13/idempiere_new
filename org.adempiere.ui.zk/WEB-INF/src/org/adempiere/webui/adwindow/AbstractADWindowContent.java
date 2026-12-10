@@ -900,6 +900,77 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 		adTabbox.getSelectedTabpanel().query(m_onlyCurrentRows, m_onlyCurrentDays, adTabbox.getSelectedGridTab().getMaxQueryRecords());
 		adTabbox.getSelectedTabpanel().activate(true);
 		Events.echoEvent(new Event(ADTabpanel.ON_POST_INIT_EVENT, adTabbox.getSelectedTabpanel()));
+		// LESCO: windows above LESCO_CV_DEFAULT_MIN_WINDOW_ID open in Consolidated View (after the post-init event above)
+		if (!lescoDefaultViewScheduled) {
+			lescoDefaultViewScheduled = true;
+			if (isLescoDefaultWindow(adWindowId)) {
+				// keep the window invisible until the switch, so the Tab View is not shown for a moment first
+				setLescoHiddenUntilConsolidated(true);
+				getComponent().addEventListener(ON_LESCO_DEFAULT_CONSOLIDATED, e -> applyLescoDefaultConsolidatedView());
+				Events.echoEvent(new Event(ON_LESCO_DEFAULT_CONSOLIDATED, getComponent()));
+			}
+		}
+	}
+
+	/** LESCO: echo event that switches a newly opened window to Consolidated View */
+	private static final String ON_LESCO_DEFAULT_CONSOLIDATED = "onLescoDefaultConsolidated";
+	/** LESCO: AD_SysConfig key; windows with AD_Window_ID greater than this open in Consolidated View and start button
+	 *  processes without parameters without the "Do you want to start the Process?" confirmation */
+	public static final String LESCO_CV_DEFAULT_MIN_WINDOW_ID = "LESCO_CV_DEFAULT_MIN_WINDOW_ID";
+	/** LESCO: default of {@link #LESCO_CV_DEFAULT_MIN_WINDOW_ID} (team lead rule: AD_Window_ID > 53787) */
+	private static final int LESCO_CV_DEFAULT_MIN_WINDOW_ID_DEFAULT = 53787;
+	/** LESCO: the default view is applied once, when the window is opened */
+	private boolean lescoDefaultViewScheduled = false;
+
+	/**
+	 * LESCO: true if the window follows the LESCO defaults (Consolidated View on open, no start confirmation for button
+	 * processes without parameters): AD_Window_ID &gt; AD_SysConfig LESCO_CV_DEFAULT_MIN_WINDOW_ID (default 53787).
+	 * @param adWindowId AD_Window_ID
+	 * @return true for a LESCO default window
+	 */
+	public static boolean isLescoDefaultWindow(int adWindowId) {
+		if (adWindowId <= 0)
+			return false;
+		int min = MSysConfig.getIntValue(LESCO_CV_DEFAULT_MIN_WINDOW_ID, LESCO_CV_DEFAULT_MIN_WINDOW_ID_DEFAULT,
+				Env.getAD_Client_ID(Env.getCtx()));
+		return adWindowId > min;
+	}
+
+	/**
+	 * LESCO: switches the window to Consolidated View, the same way as choosing it in the toolbar dropdown.
+	 * Only for windows with detail tabs (a single-tab window has nothing to consolidate); the user can switch back.
+	 */
+	private void applyLescoDefaultConsolidatedView() {
+		try {
+			if (!(adTabbox instanceof CompositeADTabbox) || toolbar == null || toolbar.isConsolidatedView())
+				return;
+			IADTabpanel header = ((CompositeADTabbox) adTabbox).getHeaderTab();
+			if (header == null || header.getDetailPane() == null)
+				return;
+			// show the window again first, in the same request: the browser gets "visible + Consolidated View" in one
+			// response (no Tab View painted) and the switch runs on a visible window, like a manual switch
+			setLescoHiddenUntilConsolidated(false);
+			toolbar.selectViewMode(true);
+			onViewModeChange(true);
+		} finally {
+			setLescoHiddenUntilConsolidated(false);
+		}
+	}
+
+	/** LESCO: true while the window layout is hidden waiting for the default Consolidated View */
+	private boolean lescoHiddenUntilConsolidated = false;
+
+	/**
+	 * LESCO: hides or shows the window layout around the default switch to Consolidated View, so the user does not see the
+	 * Tab View for a moment first. Uses setVisible (as iDempiere itself does around the initial query): showing it again
+	 * makes the ZK widgets re-measure their sizes (a style "visibility:hidden" does not, the Consolidated View stayed empty).
+	 * @param hidden true to hide, false to show
+	 */
+	private void setLescoHiddenUntilConsolidated(boolean hidden) {
+		if (getComponent() == null || hidden == lescoHiddenUntilConsolidated)
+			return;
+		getComponent().setVisible(!hidden);
+		lescoHiddenUntilConsolidated = hidden;
 	}
 
     /**

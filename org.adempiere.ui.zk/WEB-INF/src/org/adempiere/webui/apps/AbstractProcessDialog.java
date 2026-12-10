@@ -258,7 +258,12 @@ public abstract class AbstractProcessDialog extends Window implements IProcessUI
 			//auto start if no parameters and DonTShowHelp.
 			if (m_ShowHelp != null && MProcess.SHOWHELP_DonTShowHelp.equals(m_ShowHelp))
 				autoStart = true;
-			
+			// LESCO: a process without parameters started from a LESCO window (AD_Window_ID > LESCO_CV_DEFAULT_MIN_WINDOW_ID)
+			// runs at once, without the "Do you want to start the Process?" confirmation
+			if (org.adempiere.webui.adwindow.AbstractADWindowContent.isLescoDefaultWindow(
+					Env.getContextAsInt(ctx, WindowNo, "_WinInfo_AD_Window_ID", true)))
+				autoStart = true;
+
 			if (autoStart)
 			{
 				layout();
