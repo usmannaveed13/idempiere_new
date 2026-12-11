@@ -224,6 +224,28 @@ public final class ActivationValidateHelpers {
 			return formData("");
 		}
 
+		/**
+		 * Neighbour reference no must be a customer in master data (Un Registered Consumers, window 1000808): batch / OU check, then 2026
+		 * when no customer, 2000 on an SQL error. Kept as in Compiere (E:\lesco = Compiere.jar): the OU result is only returned when the
+		 * BATCH result is not 0, so an unknown OU is never reported here (the customer lookup then gives 2026).
+		 */
+		public int pbl_int_IsValidNieghborReferenceNo() {
+			int int_BatchResult = new cls_BatchNumber(m_pvt_int_BID).pbl_int_CheckBatchExistence();
+			if (0 != int_BatchResult)
+				return int_BatchResult;
+			int int_OUResult = new cls_OperationUnit(m_pvt_int_OUID).pbl_int_CheckOUExistence();
+			if (0 != int_BatchResult) // sic
+				return int_OUResult;
+			String str_RefNoExistenceQuery = "SELECT Cust_ID FROM TBL_MD_CUSTOMERS WHERE " + "CUST_B_ID_REF=" + m_pvt_int_BID + " AND "
+					+ "CUST_OU_ID_REF=" + m_pvt_int_OUID + " AND " + "CUST_CONSUMERNO=" + m_pvt_int_ConsumerNo;
+			try {
+				return exists(str_RefNoExistenceQuery) ? 0 : 2026;
+			} catch (Exception ex) {
+				log.warning(str_RefNoExistenceQuery + ": " + ex);
+				return 2000;
+			}
+		}
+
 		public int pbl_int_IsRefNoActiveInFormData_ForEdit(int p_int_DOC_ID) {
 			return formData(" AND doc_id != " + p_int_DOC_ID + " ");
 		}

@@ -62,6 +62,14 @@ public class LescoProcessFactory implements IProcessFactory {
 		CLASS_MAP.put("org.compiere.lesco.pbl_cls_CustomerUpdatesFilter", com.lesco.process.process.cu.CustomerUpdatesFilter.class);
 		CLASS_MAP.put("org.compiere.lesco.CUQueueStateManager", com.lesco.process.process.cu.CUQueueStateManager.class);
 		CLASS_MAP.put("org.compiere.lesco.CUStateManager", com.lesco.process.process.cu.CUStateManager.class);
+		CLASS_MAP.put("org.compiere.lesco.pbl_cls_FinalizedCUFilter", com.lesco.process.process.cu.FinalizedCUFilter.class);
+		// Step 9: Customer Occupant CNIC Entry Form (window 1001118): Filter (1002441), Submit (1002443)
+		CLASS_MAP.put("org.compiere.lesco.plc_cls_CustomerOccupantEntry", com.lesco.process.process.cu.CustomerOccupantEntry.class);
+		CLASS_MAP.put("org.compiere.lesco.pbl_cls_OccupantStateManager", com.lesco.process.process.cu.OccupantStateManager.class);
+		// Step 9: Security Update (window 1001151 Submit 1002625) and its queue (window 1001153: Filter 1002627, Approve 1002629, Reject 1002631)
+		CLASS_MAP.put("org.compiere.lesco.Pbl_cls_SecurityUpdate_StateManager", com.lesco.process.process.cu.SecurityUpdateStateManager.class);
+		// Step 9: Self Purchase Meter Import (window 1001215, Import CSV 1002854)
+		CLASS_MAP.put("org.compiere.cs.plc_cls_fnc_csvfile", com.lesco.process.process.cu.SelfPurchaseMeterImport.class);
 		// Customer Metering: MR Control Panel Filter (1000136), Show All (1000262), DT Filter (1002731)
 		CLASS_MAP.put("org.compiere.apps.cm.pbl_cls_CustomerMeteringFilter", com.lesco.process.process.cm.CustomerMeteringFilter.class);
 		// Customer Metering buttons (MR Control Panel, MR Keypunch, MR Pre-Enter, MR View Details, LOAD FACTOR ENTRY): whole class ported;

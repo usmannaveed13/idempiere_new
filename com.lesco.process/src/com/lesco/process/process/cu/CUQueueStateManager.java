@@ -20,6 +20,7 @@ import com.lesco.process.process.cs.CSPanelFilterButton;
 import com.lesco.process.util.ProcessWindowRefresh;
 import com.lesco.process.util.cu.CuChecks;
 import com.lesco.process.util.cu.CuQueueButtons;
+import com.lesco.process.util.cu.FinalizedButtons;
 import com.lesco.process.util.cu.pbl_cls_DBChecks;
 import com.lesco.process.util.cu.pbl_cls_FTDocument;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
@@ -34,6 +35,8 @@ import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
 import com.lesco.process.util.cu.pbl_cls_MeterServiceDocument;
 import com.lesco.process.util.cu.pbl_cls_FBRExemptionDocument;
 import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
+import com.lesco.process.util.cu.pbl_cls_ConnectionActivationDocument;
+import com.lesco.process.util.cu.pbl_cls_OccupantDocument;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.CUQueueStateManager</code> (E:\lesco), buttons of window 1000304 "Customer Updates Queue"
@@ -49,7 +52,12 @@ import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
  * 164 (FBR Tax Exemption) (see CustomerUpdatesFilter.isPorted): if a ticked row has
  * another type, a message is shown and nothing is changed. Step 6 (New Connection): type 2 New Connection Application (Reject) and
  * type 3 Connection Activation (Approve / Reject / Allow Edit); button 1000224 Connection Activation (util.cu.nca.NcaQueue) and
- * 1000274 Re-Open Application (Finalized Customer Updates window, not in the local DB). Supervise and Remarks are not ported.
+ * 1000274 Re-Open Application (window 1000329 Finalized Customer Updates; Record_ID FINALIZED_BUTTONS_ID mapped to the filter id, then
+ * the button state is recalculated and the tabs reloaded). Step 8: type 125 Un-Registered Consumers (Approve =
+ * pbl_cls_ConnectionActivationDocument.pbl_bln_ApproveUnRegisteredConsumers after the activation's reference no check; Reject / Allow
+ * Edit generic). Step 9: type 170 Occupant CNIC: as in Compiere its document is in the data entry tables (TBL_DOC_INDEX_cu_dataentry /
+ * TBL_DOC_HISTORY_cu_dataentry / TBL_DOC_Entities_cu_dataentry, chosen by the queue row's UPDATETYPE 'Occupant CNIC'); Approve =
+ * pbl_cls_OccupantDocument.pbl_bln_ApproveOccupantCNIC, Reject / Allow Edit generic on those tables. Supervise and Remarks are not ported.
  * <p>
  * Differences to Compiere: Record_ID (CUQUEUE_BUTTONS_ID) is mapped to the filter id; errors are raised as messages (Compiere returned
  * no text for a failed Reject); after the action the button counters are recalculated (Compiere left them as they were). Same SQL
@@ -92,8 +100,19 @@ public class CUQueueStateManager extends SvrProcess {
 				}
 			}
 		}
-		if (pid == NcaQueue.PROCESS_REOPEN_APPLICATION) // Finalized Customer Updates window (not in the local DB yet): Record_ID as is
-			return NcaQueue.reopenApplication(getRecord_ID());
+		if (pid == NcaQueue.PROCESS_REOPEN_APPLICATION) { // window 1000329 Finalized Customer Updates: FINALIZED_BUTTONS_ID -> filter id
+			int finalizedFilterId = FinalizedButtons.filterId(table, getRecord_ID());
+			try {
+				return NcaQueue.reopenApplication(finalizedFilterId);
+			} finally {
+				try {
+					FinalizedButtons.update(finalizedFilterId);
+				} catch (Exception e) {
+					log.log(Level.WARNING, "finalized buttons", e);
+				}
+				ProcessWindowRefresh.refreshAllTabs(getProcessInfo()); // Compiere: refreshWindow(1)
+			}
+		}
 		if (pid != PROCESS_REJECT && pid != PROCESS_ALLOW_EDIT && pid != PROCESS_APPROVE)
 			return CSPanelFilterButton.NOT_PORTED;
 
@@ -132,29 +151,45 @@ public class CUQueueStateManager extends SvrProcess {
 		}
 	}
 
-	/** was "select * from cuqueue where SELECTED='Y' and cuqueue_filter_id=.." : { DOC_ID } of each ticked row */
+	/**
+	 * was "select * from cuqueue where SELECTED='Y' and cuqueue_filter_id=.." : { DOC_ID, 1 = Occupant CNIC (data entry tables) else 0 } of
+	 * each ticked row
+	 */
 	private List<int[]> selectedRows() throws Exception {
 		List<int[]> rows = new ArrayList<>();
 		PreparedStatement ps = null;
 		ResultSet rs = null;
 		try {
-			ps = DB.prepareStatement("select DOC_ID from cuqueue where SELECTED='Y' and cuqueue_filter_id=?", null);
+			ps = DB.prepareStatement("select DOC_ID, UPDATETYPE from cuqueue where SELECTED='Y' and cuqueue_filter_id=?", null);
 			ps.setInt(1, m_int_recID);
 			rs = ps.executeQuery();
 			while (rs.next())
-				rows.add(new int[] { rs.getInt(1) });
+				rows.add(new int[] { rs.getInt(1), OCCUPANT_CNIC.equals(rs.getString(2)) ? 1 : 0 });
 		} finally {
 			DB.close(rs, ps);
 		}
 		return rows;
 	}
 
+	/** Compiere: UPDATETYPE 'Occupant CNIC' -&gt; the data entry tables */
+	static final String OCCUPANT_CNIC = "Occupant CNIC";
+
+	/** index table of a ticked row (Compiere str_doc_index) */
+	private static String indexTable(int[] r) {
+		return r[1] == 1 ? "TBL_DOC_INDEX_cu_dataentry" : "TBL_DOC_INDEX";
+	}
+
+	/** history table of a ticked row (Compiere str_DOC_HISTORY) */
+	private static String historyTable(int[] r) {
+		return r[1] == 1 ? "TBL_DOC_HISTORY_cu_dataentry" : "TBL_DOC_HISTORY";
+	}
+
 	/** scope of the port: the document types of CustomerUpdatesFilter.isPorted */
 	private void checkPorted(List<int[]> rows) {
 		Set<String> other = new LinkedHashSet<>();
 		for (int[] r : rows) {
-			int doct = pbl_cls_DBChecks.pbl_stc_int_getStatus("TBL_DOC_INDEX", "DOC_DOCT_ID_REF", "doc_id", r[0]);
-			if (!CustomerUpdatesFilter.isPorted(doct)) {
+			int doct = pbl_cls_DBChecks.pbl_stc_int_getStatus(indexTable(r), "DOC_DOCT_ID_REF", "doc_id", r[0]);
+			if (!CustomerUpdatesFilter.isPorted(doct) && doct != pbl_cls_OccupantDocument.DOCT_OCCUPANT_CNIC) {
 				String name = pbl_cls_DBChecks.pbl_stc_str_getStringFromSelectQuery(
 						"select UPDATETYPE from cuqueue where doc_id=" + r[0] + " and cuqueue_filter_id=" + m_int_recID);
 				other.add(name == null || name.isEmpty() ? "document " + r[0] : name);
@@ -177,7 +212,7 @@ public class CUQueueStateManager extends SvrProcess {
 		int approved = 0;
 		for (int[] r : rows) {
 			int docId = r[0];
-			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from " + indexTable(r) + " where doc_id=" + docId);
 			int doct = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF");
 			int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
 			if (docs != submitted) {
@@ -278,6 +313,26 @@ public class CUQueueStateManager extends SvrProcess {
 				bln_IsExecuted = ca.executed;
 				thisDoc = ca.doc;
 				approveError = ca.approveError;
+			} else if (doct == CustomerUpdatesFilter.DOCT_UNREGISTERED) {
+				// Compiere: same reference no check as the activation (ends the whole Approve), then pbl_bln_ApproveUnRegisteredConsumers
+				String err = ActApproveQueue.queueChecks(docId);
+				if (err != null) {
+					m_pvt_str_Errors += err;
+					return new int[] { 0, approved };
+				}
+				pbl_cls_ConnectionActivationDocument d = new pbl_cls_ConnectionActivationDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveUnRegisteredConsumers(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
+			} else if (doct == pbl_cls_OccupantDocument.DOCT_OCCUPANT_CNIC) {
+				pbl_cls_OccupantDocument d = new pbl_cls_OccupantDocument(m_int_UsrId);
+				bln_IsExecuted = d.pbl_bln_StartTransaction();
+				if (bln_IsExecuted)
+					bln_IsExecuted = d.pbl_bln_ApproveOccupantCNIC(docId);
+				thisDoc = d;
+				approveError = d.AproveError;
 			} else {
 				log.warning("Approve of document type " + doct + " is not ported, skipped: " + docId);
 				continue;
@@ -340,7 +395,7 @@ public class CUQueueStateManager extends SvrProcess {
 		boolean ok = doc.pbl_bln_StartTransaction();
 		for (int[] r : rows) {
 			int docId = r[0];
-			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from " + indexTable(r) + " where doc_id=" + docId);
 			int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
 			if (docs != submitted && docs != submittedApp) {
 				m_pvt_str_Errors = "Reject Action is Applicable on Submitted Updates Only (document " + docId + "). Nothing was changed.";
@@ -349,10 +404,10 @@ public class CUQueueStateManager extends SvrProcess {
 			}
 			int status = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF") == appType ? rejectedApp : rejected;
 			if (ok)
-				ok = doc.pbl_bln_AddToTransaction("update TBL_DOC_INDEX set doc_docs_id_ref=" + status
+				ok = doc.pbl_bln_AddToTransaction("update " + indexTable(r) + " set doc_docs_id_ref=" + status
 						+ ",DOC_LASTACTION_TIMESTAMP = sysdate where doc_id=" + docId);
 			if (ok)
-				ok = doc.pbl_bln_AddToTransaction(history(idx, docId, "Rejected", status, rejectAction));
+				ok = doc.pbl_bln_AddToTransaction(history(historyTable(r), idx, docId, "Rejected", status, rejectAction));
 			if (ok)
 				ok = doc.pbl_bln_AddToTransaction("delete from cuqueue where doc_id=" + docId + " and cuqueue_filter_id=" + m_int_recID);
 		}
@@ -371,17 +426,17 @@ public class CUQueueStateManager extends SvrProcess {
 		boolean ok = doc.pbl_bln_StartTransaction();
 		for (int[] r : rows) {
 			int docId = r[0];
-			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+			Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from " + indexTable(r) + " where doc_id=" + docId);
 			if (pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF") != submitted) {
 				m_pvt_str_Errors = "Allow Edit Action is Applicable on Submitted Updates Only! (document " + docId + ")";
 				doc.pbl_bln_RollbackTransaction();
 				return false;
 			}
 			if (ok)
-				ok = doc.pbl_bln_AddToTransaction("update TBL_DOC_INDEX set doc_docs_id_ref=" + editingAllowed
+				ok = doc.pbl_bln_AddToTransaction("update " + indexTable(r) + " set doc_docs_id_ref=" + editingAllowed
 						+ ",DOC_LASTACTION_TIMESTAMP = sysdate where doc_id=" + docId);
 			if (ok)
-				ok = doc.pbl_bln_AddToTransaction(history(idx, docId, "Allow Edit", editingAllowed, allowEditAction));
+				ok = doc.pbl_bln_AddToTransaction(history(historyTable(r), idx, docId, "Allow Edit", editingAllowed, allowEditAction));
 			if (ok)
 				ok = doc.pbl_bln_AddToTransaction("update cuqueue set SELECTED='N',STATUS='Editing Allowed'  where DOC_ID=" + docId);
 		}
@@ -391,8 +446,8 @@ public class CUQueueStateManager extends SvrProcess {
 	// ---------------------------------------------------------------- helpers
 
 	/** TBL_DOC_HISTORY row; user / OU / version of the document row (as in Compiere) */
-	private static String history(Map<String, Object> idx, int docId, String remarks, int status, int action) {
-		return "Insert into TBL_DOC_HISTORY (DOCH_DOC_ID_REF,DOCH_TIMESTAMP,DOCH_USR_ID_REF,DOCH_OU_ID_REF,DOCH_VERSION,DOCH_REMARKS,"
+	private static String history(String historyTable, Map<String, Object> idx, int docId, String remarks, int status, int action) {
+		return "Insert into " + historyTable + " (DOCH_DOC_ID_REF,DOCH_TIMESTAMP,DOCH_USR_ID_REF,DOCH_OU_ID_REF,DOCH_VERSION,DOCH_REMARKS,"
 				+ "DOCH_DOCS_ID_REF,DOCH_DOCA_ID_REF) VALUES (" + docId + ",sysdate," + pbl_cls_DBChecks.getInt(idx, "DOC_USR_ID_REF") + ","
 				+ pbl_cls_DBChecks.getInt(idx, "DOC_OU_ID_REF") + "," + pbl_cls_DBChecks.getInt(idx, "DOC_CURRENTVERSION") + ",'" + remarks + "',"
 				+ status + "," + action + ")";

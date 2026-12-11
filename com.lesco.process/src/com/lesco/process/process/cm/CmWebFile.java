@@ -55,12 +55,12 @@ public final class CmWebFile {
 	}
 
 	/** start of a button run */
-	static void begin(ProcessInfo pi) {
+	public static void begin(ProcessInfo pi) {
 		RUN.set(new Run(pi));
 	}
 
 	/** end of a button run: uploaded files are deleted; files offered for download stay until the JVM ends (the browser fetches them later) */
-	static void end() {
+	public static void end() {
 		Run r = RUN.get();
 		RUN.remove();
 		if (r == null)

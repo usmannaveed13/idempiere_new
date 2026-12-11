@@ -24,7 +24,8 @@ import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
  * pbl_bln_LoadCCViewDetails (line 8234, View Details)</li>
  * <li>Change of Meter/Service Rent (type 139, window 1000893): pbl_bln_DelFromMeterServiceRentWindow (line 7699),
  * pbl_bln_LoadMeterServiceRent (line 3463)</li>
- * <li>FBR Tax Exemption (type 164, window 1001087): pbl_bln_DelFromFBRWindw (line 7718), pbl_bln_LoadFBR_ITExemption (line 3789)</li>
+ * <li>FBR Tax Exemption (type 164, window 1001087): pbl_bln_DelFromFBRWindw (line 7718), pbl_bln_LoadFBR_ITExemption (line 3789);
+ * pbl_bln_LoadFBR_ITExemptionFinaled (line 4315, View Details of "Finalized Customer Updates")</li>
  * </ul>
  * Same SQL as Compiere. Differences:
  * <ul>
@@ -287,6 +288,67 @@ public class CmfViewDetails {
 		if (ok)
 			ok = d.pbl_bln_AddToTransaction(str_query3);
 		return commit(d, ok);
+	}
+
+	/**
+	 * was pbl_bln_LoadFBR_ITExemptionFinaled (line 4315): View Details of window 1000329 "Finalized Customer Updates". Differs from
+	 * {@link #pbl_bln_LoadFBR_ITExemption}: the customer details come from <code>customerId</code> (FINALIZED_DETAIL.CUSTOMERID), CUSTID
+	 * from the document; FBR_PANEL_BUTTONS gets no FBR_DOC_ID_REF / FBR_VERSION, SUBMIT_FB 'N', REJECT_FB 0, STATUS 'N'; no
+	 * FBR_PANEL_OLDINFO / FBR_SUBMIT_BUTTONS rows (all as in Compiere). Difference: an empty value is written as NULL (Compiere wrote
+	 * nothing for an empty bar code / registration date, which made the INSERT fail).
+	 */
+	public boolean pbl_bln_LoadFBR_ITExemptionFinaled(pbl_cls_Document d, int docId, int canSubmit, int customerId) {
+		int version = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select doc_currentversion from tbl_doc_index where doc_id=" + docId);
+		int custId = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select doce_cust_id_ref from tbl_doc_entities where doce_doc_id_ref=" + docId);
+		char submit_b = 'N'; // Compiere: initial value, never changed
+
+		String T = "TBL_FBR_TAXEXEMPTION";
+		if (!d.pbl_bln_addNewTable(T, "select * from TBL_FBR_TAXEXEMPTION  where UFTE_VERSION = " + version + "  AND  UFTE_DOC_ID_REF = " + docId))
+			return commit(d, false); // table could not be added
+		if (!d.pbl_bln_isNextRowAvailable(T))
+			return commit(d, false); // record Not Found in DataBase
+
+		int detailId = m_int_recid = CsSequence.nextId(pbl_cls_NameContactsDocument.SEQ_DETAIL);
+		ArrayList<String> custDetails = customerDetails(customerId, detailId);
+		if (custDetails == null)
+			return commit(d, false);
+		custDetails.add("UPDATE CU_NAMECONTACTS_DETAIL  SET  ACR_DOC_ID_REF =" + docId + " WHERE CU_NAMECONTACTS_DETAIL_ID = " + detailId);
+
+		int panelButtonsId = CsSequence.nextId(pbl_cls_FBRExemptionDocument.SEQ_PANEL_BUTTONS);
+		String str_query = "INSERT INTO FBR_PANEL_BUTTONS (TAX_COMPONENTS, FBR_PANEL_BUTTONS_ID, CU_NAMECONTACTS_DETAIL_ID, FBR_BARCODENO,"
+				+ " FBR_REGISTRATIONNO, FBR_REGISTRATIONDATE, FBR_PERIODFROM, FBR_PERIODTO, FBR_VALIDUPTO, FBR_VUPTOBILLCYC_ID_REF, UFBR_REMARKS,"
+				+ " CREATED, UPDATED, ISACTIVE, AD_CLIENT_ID, AD_ORG_ID, CREATEDBY, UPDATEDBY, CUSTID, IT_EXEMPTION_CODE, SUBMIT_FB, REJECT_FB,"
+				+ " STATUS, CANSUBMIT, FBR_LETTER_NO, FBR_LETTER_DATE, SCC_ID_REF) VALUES ("
+				+ num(d.pbl_str_getData(T, "UFTE_BC_ID_REF")) + ", " + panelButtonsId + ", " + detailId + ", "
+				+ q(d.pbl_str_getData(T, "UFTE_BARCODENO")) + ", " + q(d.pbl_str_getData(T, "UFTE_REGISTRATIONNO")) + ", "
+				+ date(d.pbl_str_getData(T, "UFTE_REGISTRATIONDATE")) + ", " + date(d.pbl_str_getData(T, "UFTE_PERIODFROM")) + ", "
+				+ date(d.pbl_str_getData(T, "UFTE_PERIODTO")) + ", " + date(d.pbl_str_getData(T, "UFTE_VALIDUPTO")) + ", "
+				+ num(d.pbl_str_getData(T, "UFTE_VUPTOBILLCYC_ID_REF")) + ", " + q(d.pbl_str_getData(T, "UFTE_REMARKS")) + ", "
+				+ "SYSDATE, SYSDATE, 'Y', 0, 0, 0, 0, " + custId + ", " + num(d.pbl_str_getData(T, "UFTE_IT_CODE")) + ", "
+				+ "'" + submit_b + "', 0, 'N', " + canSubmit + ", " + q(d.pbl_str_getData(T, "UFTE_FBR_LETTER_NO")) + ", "
+				+ date(d.pbl_str_getData(T, "UFTE_FBR_LETTER_DATE")) + ", " + num(d.pbl_str_getData(T, "UFTE_SCC_ID_REF")) + ")";
+
+		boolean ok = true;
+		for (String sql : custDetails) {
+			if (ok)
+				ok = d.pbl_bln_AddToTransaction(sql);
+		}
+		if (ok)
+			ok = d.pbl_bln_AddToTransaction(str_query);
+		return commit(d, ok);
+	}
+
+	/** number of a loaded document value, NULL when empty */
+	private static String num(String v) {
+		return v == null || v.trim().isEmpty() || v.trim().equalsIgnoreCase("null") ? "null" : v.trim();
+	}
+
+	/** date (YYYY-MM-DD) of a loaded document value, NULL when empty */
+	private static String date(String v) {
+		if (v == null || v.trim().isEmpty() || v.trim().equalsIgnoreCase("null"))
+			return "null";
+		String s = v.trim();
+		return "TO_DATE('" + (s.length() > 10 ? s.substring(0, 10) : s) + "','YYYY-MM-DD')";
 	}
 
 	// ================================================================ helpers

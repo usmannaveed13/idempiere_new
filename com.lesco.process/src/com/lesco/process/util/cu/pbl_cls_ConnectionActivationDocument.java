@@ -14,8 +14,9 @@ import com.lesco.process.process.cm.pbl_cls_Document;
  * <li>pbl_bln_ApproveActivation (lines 250-1347): Approve, used by window button 1000263 (util.cu.nca.ActivationActions) and by the
  * Customer Updates Queue (util.cu.nca.ActApproveQueue)</li>
  * <li>pbl_stc_isActivationDocumentTransLocked: port of pbl_cls_TransactionLockStaus (Compiere.jar) method of the same name, same SQL</li>
+ * <li>pbl_bln_ApproveUnRegisteredConsumers (Step 8, Compiere.jar): queue Approve of document type 125 "Un-Registered Consumers"</li>
  * </ul>
- * Not ported: pbl_bln_ApproveBankGuarantee and pbl_bln_ApproveUnRegisteredConsumers (other menus, not part of New Connection);
+ * Not ported: pbl_bln_ApproveBankGuarantee (other menu, not part of New Connection);
  * pbl_cls_SecurityAdjustmentDocument (org.compiere.ca) is only used by ApproveBankGuarantee, so it is not needed.
  * <p>
  * The Approve follows the NEWER deployed C:\Compiere2\lib\Compiere.jar (2026-07-07) where it differs from E:\lesco: EV charging station
@@ -645,6 +646,138 @@ public class pbl_cls_ConnectionActivationDocument extends pbl_cls_Document {
 				ok = pbl_bln_AddToTransaction(s);
 		}
 		return ok;
+	}
+
+	// ---------------------------------------------------------------- Un Registered Consumers (Step 8)
+
+	/**
+	 * was pbl_bln_ApproveUnRegisteredConsumers(p_int_Doc_ID) (Compiere.jar = E:\lesco), used by the Customer Updates Queue Approve for
+	 * document type 125. The caller has started the transaction. Reads the current version of TBL_CUSTOMER, TBL_PERSONALINFO,
+	 * TBL_METERDETAILS, TBL_CONNECTIONINFO, TBL_MISCINFO, TBL_CUSTOMERBILLADJUSTMENT and the billing detail with component 14; refuses a
+	 * locked batch / sub-division (same lock check as the activation); new CUST_ID from the sequence CUST_ID; inserts TBL_MD_CUSTOMERS
+	 * (status 2), updates the form rows with the customer id, sets the document Approved (posted), writes the history, opens
+	 * TBL_MD_CUSTOMERACCOUNT with the amount charged as balance and current adjustment, and TBL_MD_CUSTOMERBILLCOMPONENTS component 14.
+	 * <p>
+	 * Kept as in Compiere: only the first addNewTable result and the row checks are combined in one flag (a missing row is only logged,
+	 * the approve then fails on the first statement); the billing-status count uses the CONNECTIONTYPE of the NEW customer id, which is not
+	 * inserted yet, so it is always 0 and the account gets the PREVIOUS billing cycle; the history remark is "Connection Activation
+	 * Approved".
+	 */
+	public boolean pbl_bln_ApproveUnRegisteredConsumers(int p_int_Doc_ID) {
+		if (p_int_Doc_ID == 0)
+			return false;
+		int int_CURRENT_VERSION = pbl_cls_DBChecks
+				.pbl_stc_str_getIntFromSelectQuery("select doc_currentversion from tbl_doc_index where doc_id=" + p_int_Doc_ID);
+		boolean bln_IsAdded = super.pbl_bln_addNewTable("tbl_customer",
+				"select * from tbl_customer where ucust_doc_id_ref=" + p_int_Doc_ID + " and ucust_VERSION=" + int_CURRENT_VERSION);
+		if (bln_IsAdded) { // results not checked, as in Compiere
+			super.pbl_bln_addNewTable("tbl_personalinfo",
+					"select * from tbl_personalinfo where upi_doc_id_ref=" + p_int_Doc_ID + " and upi_VERSION=" + int_CURRENT_VERSION);
+			super.pbl_bln_addNewTable("tbl_meterdetails",
+					"select * from tbl_meterdetails where ucmd_doc_id_ref=" + p_int_Doc_ID + " and ucmd_VERSION=" + int_CURRENT_VERSION);
+			super.pbl_bln_addNewTable("tbl_connectioninfo",
+					"select * from tbl_connectioninfo where uci_doc_id_ref=" + p_int_Doc_ID + " and uci_VERSION=" + int_CURRENT_VERSION);
+			super.pbl_bln_addNewTable("tbl_miscinfo",
+					"select * from tbl_miscinfo where umi_doc_id_ref=" + p_int_Doc_ID + " and umi_VERSION=" + int_CURRENT_VERSION);
+			super.pbl_bln_addNewTable("tbl_CustomerBillAdjustment", "select * from tbl_CustomerBillAdjustment where UCBILLA_DOC_ID_REF="
+					+ p_int_Doc_ID + " and UCBILLA_VERSION=" + int_CURRENT_VERSION);
+			super.pbl_bln_addNewTable("tbl_Component",
+					"SELECT * FROM TBL_BILLINGDETAIL inner join TBL_BILLEDCOMPONENTS on UBILLC_UBILLD_ID_REF = UBILLD_ID WHERE UBILLC_BC_ID_REF = 14 and UBILLD_DOC_ID_REF ="
+							+ p_int_Doc_ID + " and UBILLD_VERSION=" + int_CURRENT_VERSION);
+		}
+		if (!bln_IsAdded)
+			return false;
+		for (String t : new String[] { "tbl_customer", "tbl_personalinfo", "tbl_connectioninfo", "tbl_miscinfo", "tbl_CustomerBillAdjustment",
+				"tbl_Component" }) {
+			if (bln_IsAdded)
+				bln_IsAdded = super.pbl_bln_isNextRowAvailable(t);
+		}
+		if (!bln_IsAdded)
+			org.compiere.util.CLogger.getCLogger(getClass())
+					.warning("Record Not Available for given Document in Form level DB: " + p_int_Doc_ID);
+
+		if (pbl_stc_isActivationDocumentTransLocked(p_int_Doc_ID)) {
+			AproveError = "The transaction(s) cannot be approved at this time because Billing and Updation is under process for customer(s) involved in the transaction(s). Please try after some time.";
+			return false;
+		}
+		int int_CustomerID = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select cust_id.nextval from dual");
+		if (int_CustomerID == 0)
+			int_CustomerID = 1;
+		int int_CNo, int_BID, int_OUID;
+		try {
+			int_CNo = Integer.parseInt(pbl_str_getData("tbl_customer", "ucust_consumerno"));
+			int_BID = Integer.parseInt(pbl_str_getData("tbl_customer", "ucust_b_id_ref"));
+			int_OUID = Integer.parseInt(pbl_str_getData("tbl_customer", "ucust_ou_id_ref"));
+		} catch (Exception ex) {
+			org.compiere.util.CLogger.getCLogger(getClass()).warning("Approve: new reference no could not be read: " + ex);
+			return false;
+		}
+		String old_Refno = pbl_str_getData("tbl_customer", "UCUST_OLD_REFNO");
+		String C = "tbl_customer", P = "tbl_personalinfo", CI = "tbl_connectioninfo", M = "tbl_miscinfo";
+		String str_Customer_Query = "insert into tbl_md_customers(CUST_ID,CUST_ISCORPORATE,CUST_ISGSTEXEMPTED,CUST_CONNECTIONTYPE,CUST_CONSUMERNO,"
+				+ "CUST_B_ID_REF,CUST_OU_ID_REF,CUST_ISWAPDAEMPLOYEE,CUST_STATUS,CUST_NAME,CUST_RELATIONTYPE,CUST_RELATIONNAME,CUST_ADDRESS1,"
+				+ "CUST_ADDRESS2,CUST_CTY_ID_REF,CUST_NIC,CUST_NEIGHBOURREFERENCENO,CUST_APPLICATIONNO,CUST_TRF_ID_REF,CUST_LOAD,CUST_F_ID_REF,"
+				+ "CUST_SEASONALCODE,CUST_INCOMETAXCODE,CUST_ELECTRICITYDUTY,CUST_ISSTREETLIGHT,CUST_SCC_ID_REF,CUST_NOOFTVSETS,CUST_NOOFACS,"
+				+ "CUST_TOTALSECURITY,CUST_TOTALCAPITALCOST , CUST_OLD_REFNO) values(" + int_CustomerID + "," + pbl_str_getData(C, "ucust_iscorporate")
+				+ " ," + pbl_str_getData(C, "ucust_isgstexempted") + "," + pbl_str_getData(C, "ucust_connectiontype_ref") + "," + int_CNo + ","
+				+ pbl_str_getData(C, "ucust_b_id_ref") + "," + pbl_str_getData(C, "ucust_ou_id_ref") + "," + pbl_str_getData(C, "ucust_iswapdaemployee")
+				+ "," + "2," + pvt_MakeQueryValue(pbl_str_getData(P, "upi_name")) + "," + pbl_str_getData(P, "upi_relationtype_ref") + ","
+				+ pvt_MakeQueryValue(pbl_str_getData(P, "upi_relationname")) + "," + pvt_MakeQueryValue(pbl_str_getData(P, "upi_address1")) + ","
+				+ pvt_MakeQueryValue(pbl_str_getData(P, "upi_address2")) + "," + pbl_str_getData(P, "upi_cty_id_ref") + ","
+				+ pvt_MakeQueryValue(pbl_str_getData(P, "upi_nic")) + "," + pvt_MakeQueryValue(pbl_str_getData(P, "UPI_NEIGHBOURREFNO")) + ","
+				+ pvt_MakeQueryValue(pbl_str_getData(P, "upi_applicationno")) + "," + pbl_str_getData(CI, "uci_trf_id_ref") + ","
+				+ pbl_str_getData(CI, "uci_load") + "," + pbl_str_getData(CI, "uci_f_id_ref") + "," + pbl_str_getData(CI, "uci_seasonalcode_ref") + ","
+				+ pbl_str_getData(CI, "uci_incometaxcode_ref") + "," + pbl_str_getData(CI, "uci_electricityduty") + ","
+				+ pbl_str_getData(CI, "uci_isstreetlight") + "," + pbl_str_getData(M, "umi_scc_id_ref") + "," + pbl_str_getData(M, "umi_nooftvsets")
+				+ "," + pbl_str_getData(M, "umi_noofacs") + "," + pbl_str_getData(M, "umi_totalsecurity") + ","
+				+ pbl_str_getData(M, "umi_totalcapitalcost") + ",'" + esc(old_Refno) + "' " + ")";
+		String str_Update1 = "Update tbl_customer Set ucust_id=" + int_CustomerID + "," + " ucust_consumerno=" + int_CNo + "," + " ucust_status=1"
+				+ " where ucust_doc_id_ref=" + p_int_Doc_ID;
+		String str_Update2 = "Update tbl_personalinfo Set upi_cust_id_ref=" + int_CustomerID + " where upi_doc_id_ref=" + p_int_Doc_ID;
+		String str_Update3 = "Update tbl_connectioninfo Set uci_cust_id_ref=" + int_CustomerID + " where uci_doc_id_ref=" + p_int_Doc_ID;
+		String str_Update4 = "Update tbl_miscinfo Set umi_cust_id_ref=" + int_CustomerID + " where umi_doc_id_ref=" + p_int_Doc_ID;
+		String str_Update4a = "Update TBL_BILLINGDETAIL Set UBILLD_CUST_ID_REF=" + int_CustomerID + " where UBILLD_DOC_ID_REF=" + p_int_Doc_ID;
+		int int_Approved_Status_ID = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Approved");
+		int int_Approve_Action_ID = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_actions", "doca_id", "doca_name", "Approve");
+		int int_billingCycle = pbl_cls_DBChecks
+				.pbl_stc_str_getIntFromSelectQuery("SELECT BILLCYC_ID FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1");
+		int billing_Status;
+		String str_Query = "SELECT  COUNT(*) counter  FROM TBL_BILLING_STATUS  WHERE BILLCYC_ID_REF = (SELECT BILLCYC_ID FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1 )  AND B_ID_REF = "
+				+ pbl_str_getData(C, "ucust_b_id_ref") + " AND OU_ID_REF = " + pbl_str_getData(C, "ucust_ou_id_ref")
+				+ " AND CONNECTIONTYPE = ( select CUST_CONNECTIONTYPE  from tbl_md_customers WHERE CUST_iD = " + int_CustomerID + " ) ";
+		try {
+			billing_Status = org.compiere.util.DB.getSQLValueEx(null, str_Query);
+		} catch (Exception e) {
+			org.compiere.util.CLogger.getCLogger(getClass()).warning(str_Query + ": " + e);
+			return false;
+		}
+		if (billing_Status == 0)
+			int_billingCycle--;
+		int int_ou_id = pbl_cls_DBChecks.pbl_stc_int_getStatus("tbl_doc_index", "DOC_OU_ID_REF", "doc_id", p_int_Doc_ID);
+		int int_CurrrentVersion = pbl_cls_DBChecks.pbl_stc_int_getStatus("tbl_doc_index", "DOC_CurrentVersion", "doc_id", p_int_Doc_ID);
+		String str_Update5 = "Update TBL_DOC_INDEX Set DOC_DOCS_ID_REF=" + int_Approved_Status_ID + "," + "DOC_LASTACTION_TIMESTAMP = systimestamp , "
+				+ "DOC_BILLCYC_ID_REF = (SELECT BILLCYC_ID FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1 ) , " + "DOC_ISPOSTED=1"
+				+ " WHERE DOC_ID=" + p_int_Doc_ID;
+		String str_Update6 = "Update TBL_DOC_entities Set doce_consumerno=" + int_CNo + "," + " DOCE_CUST_ID_REF=" + int_CustomerID
+				+ " WHERE doce_DOC_ID_ref=" + p_int_Doc_ID;
+		String str_Update7 = "insert into TBL_DOC_history (DOCH_DOC_ID_REF,DOCH_TIMESTAMP,DOCH_USR_ID_REF,DOCH_OU_ID_REF,DOCH_VERSION,DOCH_REMARKS,"
+				+ "DOCH_DOCS_ID_REF,DOCH_DOCA_ID_REF) values(" + p_int_Doc_ID + "," + "sysdate," + m_int_UserID + "," + int_ou_id + ","
+				+ int_CurrrentVersion + "," + "'Connection Activation Approved'," + int_Approved_Status_ID + "," + int_Approve_Action_ID + ")";
+		String amount = pbl_str_getData("tbl_Component", "UBILLC_COMPVALUE");
+		String str_query = " insert into tbl_md_customeraccount(  CA_PREVIOUSNETPAYABLE ,  CA_PREVIOUSASSESSMENT ,  CA_PREVIOUSDUEDATE ,  "
+				+ "CA_TOTALCYCLEPAYMENTS ,  CA_LASTPAYMENTDATE ,  CA_LASTPAYMENTAMOUNT ,  CA_CURRENTASSESSMENT ,  CA_AVERAGEASSESSMENT ,  "
+				+ "CA_TOTALACCOUNTBALANCE , CA_CURRENTADJUSTMENT , CA_UNPAIDDEBT ,  CA_NUMBEROFADVICES ,  CA_TOTALDEFERREDAMOUNT ,  CA_LOCKEDAGE ,  "
+				+ "CA_TOTALKWHUNITS ,  CA_TOTALKVARHUNITS ,  CA_MDICHARGED ,  CA_ADVANCEAMOUNT ,  CA_ISBYPASSBILING ,  CA_BILLCYC_ID_REF ,  "
+				+ "CA_CUST_ID_REF ,  CA_LASTPAYMENTBB_ID_REF ,  CA_CURRENTDUEDATE, CA_LOCKPERIODCREDIT )  values (0,  0,  null,  0,  null,  0,  0,  0,  "
+				+ amount + ", " + amount + " , 0,  0,  0,  0, " + " 0, " + " 0, " + " 0, " + " 0,  0, " + " " + int_billingCycle + "," + " "
+				+ int_CustomerID + ",  0, " + " null,0 )";
+		String str_query1 = "INSERT INTO TBL_MD_CUSTOMERBILLCOMPONENTS (CBC_TYPE,CBC_BILLINGCOMPONENTAMOUNT,CBC_BC_ID_REF,CBC_CUST_ID_REF) VALUES(1,"
+				+ amount + "," + "14," + int_CustomerID + ")";
+		ArrayList<String> sqls = new ArrayList<>();
+		for (String s : new String[] { str_Customer_Query, str_Update1, str_Update2, str_Update3, str_Update4, str_Update4a, str_Update5,
+				str_Update6, str_Update7, str_query, str_query1 })
+			sqls.add(s);
+		return addAll(bln_IsAdded, sqls);
 	}
 
 	/** was pvt_MakeQueryValue: empty -&gt; null, else quoted (iDempiere: ' doubled) */

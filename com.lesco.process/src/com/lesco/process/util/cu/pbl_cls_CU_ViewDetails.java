@@ -17,6 +17,8 @@ import com.lesco.process.util.cs.Cp52CustomerDetails;
  * version), approval row, buttons row with DOCID / STATUS / CANSUBMIT; commit or rollback</li>
  * <li>pbl_bln_LoadFT (line 4918): same with the correction row from TBL_CUSTOMER / TBL_CONNECTIONINFO (current version)</li>
  * <li>pbl_bln_DelReferenceNoWindow / pbl_bln_LoadReferenceNo (line 7752 / 4608): Correction of Reference No, windows 1000349 / 1000736</li>
+ * <li>pbl_bln_DelUnRegisteredConsumers / pbl_bln_LoadUnRegisteredConsumers (Compiere.jar): Un Registered Consumers, window 1000808 (queue
+ * Edit + View Details, Finalized View Details)</li>
  * </ul>
  * The other document types of the Compiere class are not ported yet.
  * <p>
@@ -252,6 +254,131 @@ public class pbl_cls_CU_ViewDetails {
 	private static String approval(int detailId, int approvalId) {
 		return "Insert into CU_NAMECONTACTS_APPROVAL (CU_NAMECONTACTS_DETAIL_ID,CU_NAMECONTACTS_APPROVAL_ID,AD_CLIENT_ID,AD_ORG_ID,ISACTIVE,"
 				+ "CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + detailId + "," + approvalId + ",0,0,'Y',sysdate,sysdate,0,0)";
+	}
+
+	// ---------------------------------------------------------------- Un Registered Consumers (window 1000808, Step 8)
+
+	/** was pbl_bln_DelUnRegisteredConsumers(p_Doc, p_int_recID) (sic: the queue / finalized filter id is used as CU_CP136D_ID) */
+	public boolean pbl_bln_DelUnRegisteredConsumers(pbl_cls_Document p_Doc, int p_int_recID) {
+		return p_Doc.pbl_bln_AddToTransaction("delete from CU_CP136D where CU_CP136D_ID=" + p_int_recID);
+	}
+
+	/**
+	 * was pbl_bln_LoadUnRegisteredConsumers(p_obj_UserData, p_int_CU_Doc_ID, p_int_CanSubmit) (Compiere.jar = E:\lesco): one CU_CP136D row
+	 * from the current version of TBL_CUSTOMER, TBL_CONNECTIONINFO, TBL_PERSONALINFO, TBL_CUSTOMERBILLADJUSTMENT and the billing detail
+	 * with component 14; new id = m_int_recid (Compiere DB.getNextID(ctx, "CU_CP136D") = CU_CP136D_SEQ). Reference no "B_ID-OU_ID-consumer
+	 * no"; the stored neighbour reference no "BB-SUBDIV_CODE-CCCCCCC" (UCUST_OLD_REFNO) is turned back into "B-OU_ID-CCCCCCC". The button
+	 * flags come from the document status (p_int_CanSubmit is not used, as in Compiere): 18 Submitted = Submit 'N', Approve / Allow Edit /
+	 * Reject 'Y'; 7 Editing Allowed = Submit 'Y', others 'N'; any other status = all 'N'. Commit or rollback.
+	 */
+	public boolean pbl_bln_LoadUnRegisteredConsumers(pbl_cls_Document p_obj_UserData, int p_int_CU_Doc_ID, int p_int_CanSubmit) {
+		int int_CURRENT_VERSION = pbl_cls_DBChecks
+				.pbl_stc_str_getIntFromSelectQuery("select doc_currentversion from tbl_doc_index where doc_id=" + p_int_CU_Doc_ID);
+		int int_STATUS = pbl_cls_DBChecks.pbl_stc_str_getIntFromSelectQuery("select doc_docs_id_ref from tbl_doc_index where doc_id=" + p_int_CU_Doc_ID);
+		String[][] sets = { { "tbl_customer", "select * from tbl_customer where ucust_doc_id_ref=" + p_int_CU_Doc_ID + " and ucust_version=" },
+				{ "tbl_connectioninfo", "select * from tbl_connectioninfo where uci_doc_id_ref=" + p_int_CU_Doc_ID + " and uci_version=" },
+				{ "tbl_personalinfo", "select * from tbl_personalinfo where upi_doc_id_ref=" + p_int_CU_Doc_ID + " and upi_version=" },
+				{ "tbl_CustomerBillAdjustment",
+						"select * from tbl_CustomerBillAdjustment where UCBILLA_DOC_ID_REF=" + p_int_CU_Doc_ID + " and UCBILLA_VERSION=" },
+				{ "tbl_Component", "SELECT * FROM TBL_BILLINGDETAIL inner join TBL_BILLEDCOMPONENTS on UBILLC_UBILLD_ID_REF = UBILLD_ID "
+						+ "WHERE UBILLC_BC_ID_REF = 14 and UBILLD_DOC_ID_REF =" + p_int_CU_Doc_ID + " and UBILLD_VERSION=" } };
+		for (String[] s : sets) {
+			if (!p_obj_UserData.pbl_bln_addNewTable(s[0], s[1] + int_CURRENT_VERSION) || !p_obj_UserData.pbl_bln_isNextRowAvailable(s[0])) {
+				org.compiere.util.CLogger.getCLogger(getClass()).warning(s[0] + " record Not Found for document " + p_int_CU_Doc_ID);
+				return false;
+			}
+		}
+		int int_CU_CP136D_ID = m_int_recid = CsSequence.nextId("CU_CP136D_SEQ");
+		String str_RefNo_FromDoc = p_obj_UserData.pbl_str_getData("tbl_customer", "ucust_b_id_ref") + "-"
+				+ p_obj_UserData.pbl_str_getData("tbl_customer", "ucust_ou_id_ref") + "-" + p_obj_UserData.pbl_str_getData("tbl_customer", "ucust_consumerno");
+		String str_neighbourRefno = p_obj_UserData.pbl_str_getData("tbl_customer", "UCUST_OLD_REFNO");
+		String str_F_ID = p_obj_UserData.pbl_str_getData("tbl_connectioninfo", "uci_f_id_ref");
+		String str_Tariff = p_obj_UserData.pbl_str_getData("tbl_connectioninfo", "UCI_TRF_ID_REF");
+		String str_NIC = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_NIC");
+		String str_Name = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_NAME");
+		String str_RelationType = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_RELATIONTYPE_REF");
+		String str_RelationName = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_RELATIONNAME");
+		String str_Address1 = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_ADDRESS1");
+		String str_Address2 = p_obj_UserData.pbl_str_getData("tbl_personalinfo", "UPI_ADDRESS2");
+		String str_Months = p_obj_UserData.pbl_str_getData("tbl_CustomerBillAdjustment", "UCBILLA_NOOFMONTHS");
+		String str_UnitsCharged = p_obj_UserData.pbl_str_getData("tbl_CustomerBillAdjustment", "UCBILLA_TOTALUNITADJUSTED");
+		String str_AmountCharged = p_obj_UserData.pbl_str_getData("tbl_Component", "UBILLC_COMPVALUE");
+		int int_Version = Integer.parseInt(p_obj_UserData.pbl_str_getData("tbl_customer", "UCUST_VERSION"));
+		String n = str_neighbourRefno == null ? "" : str_neighbourRefno.replace("'", "''");
+		p_obj_UserData.prt_vid_setQuery("SELECT \n CASE  WHEN SUBSTR(LPAD('" + n + "', 16, '0'), 1, 1) = '0' THEN SUBSTR(LPAD('" + n
+				+ "', 16, '0'), 2, 1) ELSE SUBSTR(LPAD('" + n + "', 16, '0'), 1, 2) END||'-'||subdiv_id||'-'||SUBSTR(LPAD('" + n
+				+ "',16,0),10,7) NEI \n" + " FROM DUAL \n" + " inner join vu_subdiv_hierarchy on subdiv_code = SUBSTR(LPAD('" + n + "',16,0),4,5) ");
+		String str_Nei = p_obj_UserData.pbl_bln_executeQuery(1);
+		String flags = "case when " + int_STATUS + " = 18 then 'N' else case when " + int_STATUS + " = 7 then 'Y' else 'N' end end,";
+		String other = "case when " + int_STATUS + " = 18 then 'Y' else case when " + int_STATUS + " = 7 then 'N' else 'N' end end,";
+		String str_InsertQuery = "insert into CU_CP136D(CU_CP136D_ID,REFERENCENO,TARIFF,NIC,PERIOD_IN_MONTHS,UNITS_CHARGED,AMOUNT_CHARGED,"
+				+ "FEEDER_CODE,CONSUMER_NAME,RELATIONTYPE,RELATION_NAME,ADDRESSLINE1,ADDRESSLINE2,SUBMIT,APPROVE,ALLOWEDIT,REJECT,DOCID,"
+				+ "ACR_DOC_ID_REF,VERSION,AD_CLIENT_ID,AD_ORG_ID,ISACTIVE,CREATED,UPDATED,CREATEDBY,UPDATEDBY,neighborreferenceno ) values("
+				+ int_CU_CP136D_ID + "," + q(str_RefNo_FromDoc) + "," + q(str_Tariff) + "," + q(str_NIC) + "," + q(str_Months) + ","
+				+ q(str_UnitsCharged) + "," + q(str_AmountCharged) + "," + q(str_F_ID) + "," + q(str_Name) + "," + q(str_RelationType) + ","
+				+ q(str_RelationName) + "," + q(str_Address1) + "," + q(str_Address2) + "," + flags + other + other + other + p_int_CU_Doc_ID
+				+ "," + p_int_CU_Doc_ID + "," + int_Version + "," + "0,0,'Y',sysdate,sysdate,0,0 , " + q(str_Nei) + " )";
+		return commit(p_obj_UserData, p_obj_UserData.pbl_bln_AddToTransaction(str_InsertQuery));
+	}
+
+	// ---------------------------------------------------------------- Occupant CNIC (window 1001118, Step 9)
+
+	/** was pbl_bln_DelOccupant(p_Doc, p_int_recID) (sic: the queue filter id is used as CU_PANEL_FILTER_ID) */
+	public boolean pbl_bln_DelOccupant(pbl_cls_Document p_Doc, int p_int_recID) {
+		boolean ok = p_Doc.pbl_bln_AddToTransaction("delete from cu_panel_filter where CU_PANEL_FILTER_ID=" + p_int_recID);
+		if (ok)
+			ok = p_Doc.pbl_bln_AddToTransaction("delete from cu_panel_detail where CU_PANEL_FILTER_ID=" + p_int_recID);
+		if (ok)
+			ok = p_Doc.pbl_bln_AddToTransaction("delete from CU_occupantCNIC where CU_PANEL_FILTER_ID=" + p_int_recID);
+		return ok;
+	}
+
+	/**
+	 * was pbl_bln_LoadOccupantDetail(p_obj_UserData, p_int_CU_Doc_ID, p_int_CanSubmit, wiewtype) (Compiere.jar): the document is in the data
+	 * entry tables (TBL_DOC_INDEX_cu_dataentry). New id m_int_recid (Compiere DB.getNextID(ctx, "cu_panel_detail")) for cu_panel_filter,
+	 * cu_panel_detail (pbl_cls_CustomerDetailsLoader.pbl_bln_LoadOccupantcustDtail) and CU_occupantCNIC (id from AD_Sequence
+	 * "CU_occupantCNIC") with the CNIC / code of the current tbl_occupant_nic version, DOCID, the status name and CANSUBMIT. wiewtype 2 (View
+	 * Details) = SUBMIT 'N' (Submit read-only), 1 (Edit) = 'Y'. Commit or rollback.
+	 */
+	public boolean pbl_bln_LoadOccupantDetail(pbl_cls_Document p_obj_UserData, int p_int_CU_Doc_ID, int p_int_CanSubmit, int wiewtype) {
+		int int_CURRENT_VERSION = pbl_cls_DBChecks
+				.pbl_stc_str_getIntFromSelectQuery("select doc_currentversion from tbl_doc_index_cu_dataentry where doc_id=" + p_int_CU_Doc_ID);
+		String str_STATUS = pbl_cls_DBChecks.pbl_stc_str_getStringFromSelectQuery(
+				"select docs_name from tbl_doc_status where docs_id=(select doc_docs_id_ref from tbl_doc_index_cu_dataentry where doc_id="
+						+ p_int_CU_Doc_ID + ")");
+		int int_CUST_ID = pbl_cls_DBChecks
+				.pbl_stc_str_getIntFromSelectQuery("select doce_cust_id_ref from tbl_doc_entities_cu_dataentry where doce_doc_id_ref=" + p_int_CU_Doc_ID);
+		p_obj_UserData.pbl_bln_addNewTable("tbl_occupant_nic", "select * from tbl_occupant_nic where ONC_DOC_ID_REF=" + p_int_CU_Doc_ID
+				+ " and onc_version=" + int_CURRENT_VERSION);
+		if (!p_obj_UserData.pbl_bln_isNextRowAvailable("tbl_occupant_nic")) {
+			org.compiere.util.CLogger.getCLogger(getClass()).warning("tbl_occupant_nic record Not Found for document " + p_int_CU_Doc_ID);
+			return false;
+		}
+		int int_PannelDetail_ID = m_int_recid = org.compiere.util.DB.getNextID(org.compiere.util.Env.getCtx(), "cu_panel_detail", null);
+		java.util.List<String> al_CustDetails;
+		try {
+			al_CustDetails = Cp52CustomerDetails.loadOccupantPanelDetail(int_CUST_ID, int_PannelDetail_ID, int_PannelDetail_ID);
+		} catch (Exception e) { // Compiere: an exception here ended the button with an error
+			org.compiere.util.CLogger.getCLogger(getClass()).warning("customer details of " + int_CUST_ID + ": " + e);
+			return commit(p_obj_UserData, false);
+		}
+		al_CustDetails.add("UPDATE CU_occupantCNIC  SET  DOCID =" + p_int_CU_Doc_ID + " WHERE CU_PANEL_FILTER_ID = " + int_PannelDetail_ID);
+		int int_occupant_ID = org.compiere.util.DB.getNextID(org.compiere.util.Env.getCtx(), pbl_cls_OccupantDocument.T_OCCUPANT, null);
+		String str_InsertQuery2 = "insert into CU_occupantCNIC(cu_occupantcnic_id,  cu_panel_filter_id,  occupant_nic,  CNIC_CODE ,  submit,  docid,  "
+				+ "status , CANSUBMIT ,AD_CLIENT_ID, AD_ORG_ID,ISACTIVE,CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + int_occupant_ID + ","
+				+ int_PannelDetail_ID + "," + q(p_obj_UserData.pbl_str_getData("tbl_occupant_nic", "ONC_OCCUPANT_CNIC")) + " ,"
+				+ q(p_obj_UserData.pbl_str_getData("tbl_occupant_nic", "ONC_CNIC_CODE")) + "," + (wiewtype == 2 ? "'N'" : "'Y'") + " ,"
+				+ p_int_CU_Doc_ID + "," + q(str_STATUS) + "," + p_int_CanSubmit + "," + "0,0,'Y',sysdate,sysdate,0,0)";
+		String str_InsertQuery3 = "insert into cu_panel_filter(cu_panel_filter_id, customerid, detail_occupant, AD_CLIENT_ID, AD_ORG_ID,ISACTIVE,"
+				+ "CREATED,UPDATED,CREATEDBY,UPDATEDBY) values(" + int_PannelDetail_ID + ","
+				+ q(p_obj_UserData.pbl_str_getData("tbl_occupant_nic", "ONC_CUSTOMER_ID")) + ", 'N'," + "0,0,'Y',sysdate,sysdate,0,0)";
+		boolean ok = p_obj_UserData.pbl_bln_AddToTransaction(str_InsertQuery2);
+		if (ok)
+			ok = p_obj_UserData.pbl_bln_AddToTransaction(str_InsertQuery3);
+		for (String sql : al_CustDetails)
+			if (ok)
+				ok = p_obj_UserData.pbl_bln_AddToTransaction(sql);
+		return commit(p_obj_UserData, ok);
 	}
 
 	/** Compiere: commit when every statement worked, else rollback */

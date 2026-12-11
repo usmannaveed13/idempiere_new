@@ -22,6 +22,7 @@ import com.lesco.process.util.ProcessWindowRefresh;
 import com.lesco.process.util.cu.CuQueueButtons;
 import com.lesco.process.util.cu.pbl_cls_CU_ViewDetails;
 import com.lesco.process.util.cu.pbl_cls_DBChecks;
+import com.lesco.process.util.cu.pbl_cls_OccupantDocument;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
 import com.lesco.process.util.cu.ownership.NameOwnershipViewDetails;
 import com.lesco.process.util.cu.mfed.MFEDViewDetails;
@@ -30,6 +31,7 @@ import com.lesco.process.util.cu.tariff.TariffLoadPanel;
 import com.lesco.process.util.cu.tariff.TariffLoadViewDetails;
 import com.lesco.process.util.cu.misc.MiscUpdatesViewDetails;
 import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
+import com.lesco.process.util.cu.urc.UnRegisteredConsumers;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.pbl_cls_CustomerUpdatesFilter</code> (E:\lesco), window 1000304 "Customer Updates Queue":
@@ -43,8 +45,10 @@ import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
  * </ul>
  * Edit / View Details are ported for document types 9 (Correction of Name/Contacts), 10 (Correction of Reference No, windows 1000349 /
  * 1000736) and 130 (Change of Feeder &amp; Transformer) only;
- * for other types a message is shown and nothing is changed. The Occupant CNIC filter (data entry tables) and Change of Meter Information
- * are not ported either.
+ * for other types a message is shown and nothing is changed. (Later steps added the other CU panel types, New Connection and, Step 8,
+ * 125 Un-Registered Consumers: Edit and View Details both open window 1000808. Step 9: 170 Occupant CNIC, as in Compiere from the data
+ * entry tables (TBL_DOC_INDEX_cu_dataentry ...): Filter with Update Type 'Occupant CNIC' builds its own queue insert; Edit and View Details
+ * open window 1001118 (View: Submit read-only).)
  * <p>
  * Differences to Compiere: filter values and ids are bind variables; the queue rows get the login client / org / user (Compiere: 0)
  * like the ported Customer Services Queue, so the user can tick them; SQL errors of the queue insert are reported (Compiere ignored
@@ -70,6 +74,7 @@ public class CustomerUpdatesFilter extends SvrProcess {
 	public static final int DOCT_FBR = 164;
 	public static final int DOCT_NEW_APPLICATION = 2;
 	public static final int DOCT_CONNECTION_ACTIVATION = 3;
+	public static final int DOCT_UNREGISTERED = UnRegisteredConsumers.DOCT_UNREG; // 125
 	private static final int WINDOW_EDIT_NC = 1000341, WINDOW_EDIT_FT = 1000833, WINDOW_EDIT_REFNO = 1000349;
 	private static final int WINDOW_VIEW_NC = 1000734, WINDOW_VIEW_FT = 1000835, WINDOW_VIEW_REFNO = 1000736;
 
@@ -78,7 +83,7 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		return doct == DOCT_NAME_CONTACTS || doct == DOCT_REFERENCE_NO || doct == DOCT_FEEDER_TRANSFORMER
 				|| doct == CUNameOwnershipStateManager.DOCT_NAME_OWNERSHIP || doct == DOCT_MULTIPLYING_FACTOR || doct == DOCT_ED_GOVT
 				|| doct == DOCT_TARIFF_LOAD || doct == DOCT_MISC_UPDATES || doct == DOCT_CORPORATION || doct == DOCT_METER_SERVICE_RENT || doct == DOCT_FBR
-				|| doct == DOCT_NEW_APPLICATION || doct == DOCT_CONNECTION_ACTIVATION;
+				|| doct == DOCT_NEW_APPLICATION || doct == DOCT_CONNECTION_ACTIVATION || doct == DOCT_UNREGISTERED;
 	}
 
 	/** Oracle sequence used by Compiere in "CUQUEUE_ID.nextval" */
@@ -179,8 +184,6 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		} finally {
 			DB.close(rs, ps);
 		}
-		if (col1.equals("Occupant CNIC"))
-			throw new AdempiereException("The Occupant CNIC queue (data entry tables) is not ported to iDempiere yet. Nothing was changed.");
 		int billcycId = billingCycle();
 
 		// where clause
@@ -208,6 +211,9 @@ public class CustomerUpdatesFilter extends SvrProcess {
 			execute("delete from cuqueue where cuqueue_filter_id=?", recID);
 			checkSequence();
 			List<Object> p = new ArrayList<>();
+			if (col1.equals(CUQueueStateManager.OCCUPANT_CNIC)) // Compiere: own insert from the data entry tables (type 170)
+				run(occupantQueue(p, recID, wh.toString(), wp, billcycId), p);
+			else {
 			String sql = insert(true) + select(p, recID, true) + " from tbl_doc_index "
 					+ " inner join tbl_doc_entities on doc_id = doce_doc_id_ref  "
 					+ " inner join tbl_doc_types on doc_doct_id_ref = doct_id  "
@@ -217,6 +223,7 @@ public class CustomerUpdatesFilter extends SvrProcess {
 					+ " AND DOC_DOCS_ID_REF IN (18,11,8,7,59) AND nvl(DOC_PREAPPROVEDREFNO,0) <> '123'  "
 					+ " and " + ouScope(p, wp, billcycId);
 			run(sql, p);
+			}
 
 			int headerId = CsSequence.nextId(SEQ_HEADER);
 			execute("delete from cuqueue_header where cuqueue_filter_id=?", recID);
@@ -242,6 +249,36 @@ public class CustomerUpdatesFilter extends SvrProcess {
 	}
 
 	// ---------------------------------------------------------------- SQL building
+
+	/**
+	 * was the "Occupant CNIC" insert of pvt_bln_FilterCUQueue: the queue rows of document type 170 from TBL_DOC_INDEX_cu_dataentry /
+	 * TBL_DOC_ENTITIES_cu_dataentry / TBL_DOC_HISTORY_cu_dataentry (Compiere text; CA_CONSUBDIV 0)
+	 */
+	private String occupantQueue(List<Object> p, int recID, String wh, List<Object> wp, int billcycId) {
+		String cond = "DOCH_DOC_ID_REF = DOC_ID AND DOCH_VERSION = DOC_CURRENTVERSION AND DOCH_DOCS_ID_REF = CASE WHEN doct_name = "
+				+ "'New Connection Application' THEN 11 ELSE ";
+		String by18 = " (SELECT TO_CHAR(DOCH_TIMESTAMP,'DD-MM-YYYY HH:MI AM')||'  BY  ' FROM TBL_DOC_HISTORY_cu_dataentry WHERE " + cond + "18 END)"
+				+ "||NVL((SELECT UPPER(NAME) FROM AD_USER WHERE AD_USER_ID =  (SELECT DOCH_USR_ID_REF FROM TBL_DOC_HISTORY_cu_dataentry WHERE " + cond
+				+ "18 END)),'') ";
+		String by59 = by18.replace("18 END", "59 END");
+		p.add(recID);
+		String sql = insert(true) + " SELECT /*+ INDEX (TBL_DOC_INDEX TBL_DOCINDEX_INDEX) */ " + SEQ_QUEUE + ".nextval , ? , 'N' , DOCE_CUST_ID_REF, "
+				+ " CASE WHEN DOCT_NAME LIKE 'New Connection Application' THEN ( SELECT UPI_APPLICATIONNO||'-'||(SELECT OU_CODE FROM "
+				+ "TBL_MD_OPERATIONUNITS WHERE OU_ID=(SELECT MAX(DOCH_OU_ID_REF) FROM TBL_DOC_HISTORY_cu_dataentry WHERE DOCH_DOC_ID_REF=doc_id))  "
+				+ "FROM tbl_personalinfo_cu_dataentry WHERE UPI_DOC_ID_REF =doc_id) "
+				+ " ELSE lpad(doce_b_id_ref,2,0)||'-'||(Select ou_code from tbl_md_operationUnits where ou_id = doce_ou_id_ref)||'-'||"
+				+ "lpad(doce_consumerno,7,0) end , "
+				+ " (select max(doch_timestamp) from tbl_doc_history_cu_dataentry where doch_doc_id_ref=doc_id) , DOCT_NAME, DOCS_NAME, " + by18
+				+ " , " + by59 + " , DOC_ID, ?,?,'Y',sysdate,sysdate,?,?,0 ";
+		p.add(clientId);
+		p.add(orgId);
+		p.add(userId);
+		p.add(userId);
+		return sql + " from tbl_doc_index_cu_dataentry inner join tbl_doc_entities_cu_dataentry on doc_id = doce_doc_id_ref  "
+				+ " inner join tbl_doc_types on doc_doct_id_ref = doct_id  INNER JOIN TBL_DOC_STATUS ON DOC_DOCS_ID_REF = DOCS_ID  " + wh
+				+ " AND DOC_BILLCYC_ID_REF= ? and DOC_DOCT_ID_REF IN (" + pbl_cls_OccupantDocument.DOCT_OCCUPANT_CNIC + ")  "
+				+ " AND nvl(DOC_PREAPPROVEDREFNO,0) <> '123'  AND DOC_DOCS_ID_REF IN (18,11,8,7,59) and " + ouScope(p, wp, billcycId);
+	}
 
 	private static String insert(boolean withSupervisedBy) {
 		return "insert into cuqueue (CUQUEUE_ID,CUQUEUE_FILTER_ID,SELECTED,CUSTOMERID,REFERENCENO,DATETIME,UPDATETYPE,STATUS,SUBMITTED_BY,"
@@ -322,14 +359,16 @@ public class CustomerUpdatesFilter extends SvrProcess {
 			throw new AdempiereException("No Record Selected !");
 		String type = q.get("UPDATETYPE") == null ? "" : q.get("UPDATETYPE").toString();
 		int docId = pbl_cls_DBChecks.getInt(q, "DOC_ID");
-		Map<String, Object> idx = pbl_cls_DBChecks.pbl_stc_map_firstRow("select * from TBL_DOC_INDEX where doc_id=" + docId);
+		boolean occupant = type.equals(CUQueueStateManager.OCCUPANT_CNIC); // Compiere: document in TBL_DOC_INDEX_cu_dataentry
+		Map<String, Object> idx = pbl_cls_DBChecks
+				.pbl_stc_map_firstRow("select * from " + (occupant ? "TBL_DOC_INDEX_cu_dataentry" : "TBL_DOC_INDEX") + " where doc_id=" + docId);
 		int doct = pbl_cls_DBChecks.getInt(idx, "DOC_DOCT_ID_REF");
 		int docs = pbl_cls_DBChecks.getInt(idx, "DOC_DOCS_ID_REF");
 		if (type.equals("Change of Meter Information")) // Compiere: own branch, no status check, windows 1000722 / 1000724
 			return MFEDViewDetails.openMultiplyingFactorFromQueue(filterId, edit);
 		if (doct == com.lesco.process.util.cu.nca.NewAppViewDetails.DOCT_NEW_APPLICATION) // view details only (window 1000321)
 			return com.lesco.process.util.cu.nca.NewAppViewDetails.openFromQueue(filterId, docId, edit);
-		if (type.equals("Occupant CNIC") || !isPorted(doct))
+		if (!(occupant && doct == pbl_cls_OccupantDocument.DOCT_OCCUPANT_CNIC) && !isPorted(doct))
 			throw new AdempiereException((edit ? "Edit" : "View Details") + " of '" + type + "' is not ported to iDempiere yet. Nothing was changed.");
 		if (edit) {
 			int editingAllowed = pbl_cls_DBChecks.pbl_stc_str_getIntFromStringValue("tbl_doc_status", "docs_id", "docs_name", "Editing Allowed");
@@ -344,6 +383,18 @@ public class CustomerUpdatesFilter extends SvrProcess {
 			return com.lesco.process.util.cu.nca.ActViewDetails.openFromQueue(doc, filterId, docId, edit);
 		pbl_cls_CU_ViewDetails loader = new pbl_cls_CU_ViewDetails();
 		int canSubmit = edit ? 1 : 0; // 1 = Editing Allowed, 0 = view details
+		if (occupant) { // Compiere: window 1001118 for Edit (Submit on) and View Details (wiewtype 2: Submit read-only)
+			if (!(loader.pbl_bln_DelOccupant(doc, filterId) && loader.pbl_bln_LoadOccupantDetail(doc, docId, canSubmit, edit ? 1 : 2)))
+				throw new AdempiereException(cannot + ". Details are in the server log.");
+			BillInstalmentWindow.open(pbl_cls_OccupantDocument.WINDOW_OCCUPANT, "cu_panel_filter", "CU_PANEL_FILTER_ID", loader.m_int_recid);
+			return "";
+		}
+		if (doct == DOCT_UNREGISTERED) { // Compiere: window 1000808 for Edit and View Details; the buttons follow the document status
+			if (!(loader.pbl_bln_DelUnRegisteredConsumers(doc, filterId) && loader.pbl_bln_LoadUnRegisteredConsumers(doc, docId, canSubmit)))
+				throw new AdempiereException(cannot + ". Details are in the server log.");
+			BillInstalmentWindow.open(UnRegisteredConsumers.WINDOW, UnRegisteredConsumers.T_CP136D, UnRegisteredConsumers.KEY, loader.m_int_recid);
+			return "";
+		}
 		boolean ok;
 		int window;
 		int recId = -1; // tabs with their own loader class set it

@@ -19,6 +19,8 @@ import com.lesco.process.util.CsQueueButtons;
 import com.lesco.process.util.CsSequence;
 import com.lesco.process.util.cu.CuChecks;
 import com.lesco.process.util.cu.CuQueueButtons;
+import com.lesco.process.util.cu.FinalizedButtons;
+import com.lesco.process.util.cu.SecurityQueueButtons;
 import com.lesco.process.util.cu.pbl_cls_DBChecks;
 
 /**
@@ -26,6 +28,8 @@ import com.lesco.process.util.cu.pbl_cls_DBChecks;
  * D:\lesco_fixes\compiere_decompiled\cu_tabs\src\org\compiere\model\cls_Callout4U.java). Ported methods:
  * <ul>
  * <li>pbl_str_callout4CUQUEUE_Select: CUQUEUE.SELECTED of the Customer Updates Queue (window 1000304)</li>
+ * <li>pbl_str_callout4SecurityUpdate: CSU_QUEUE.SELECTED of the Customer Security Update Queue (window 1001153)</li>
+ * <li>pbl_str_Finalized_CU: FINALIZED_DETAIL.SELECTED of window 1000329 "Finalized Customer Updates"</li>
  * <li>pbl_str_callout4StrtLight, pbl_str_callout4StrtLightNR, pbl_str_Wattage: tab "Street Light Fixtures" (CU_Tariff_StreetLight) of
  * window 1000383 "Tariff Correction"</li>
  * <li>New Connection Application (window 1000110): pbl_str_callout4CusAttr_Application (newapplication.CUSTOMERTYPE)</li>
@@ -37,7 +41,7 @@ import com.lesco.process.util.cu.pbl_cls_DBChecks;
  * pbl_str_MeterRange4General (generalmeters), pbl_str_callout4MeterRange / pbl_str_callout4IndMtrFSMisCombo /
  * pbl_str_callout4IndMtrFSMkCombo (industrialmeters); the street light methods above are also used by streetlightfixtures.</li>
  * </ul>
- * Not ported (no active AD_Column of these windows): pbl_str_calloutMerters, pbl_str_callout4SecurityUpdate, pbl_str_Finalized_CU,
+ * Not ported (no active AD_Column of these windows): pbl_str_calloutMerters,
  * pbl_str_hideTab4StrtLight. System.out output is removed; values are written with the class the grid holds for the column
  * (BigDecimal / Integer). Compiere DB.getNextID(ctx, "&lt;table&gt;") -&gt; Oracle sequence &lt;TABLE&gt;_SEQ (CsSequence.nextId); refreshWindow(index)
  * -&gt; reload of the tab of the changed table (CuCalloutUtil.refresh); updates run in autocommit as in Compiere.
@@ -72,6 +76,65 @@ public class cls_Callout4U extends CalloutEngine {
 			LOG.log(Level.SEVERE, "pbl_str_callout4CUQUEUE_Select", e); // Compiere: printStackTrace
 		}
 		CsQueueButtons.refreshTabs(WindowNo, CuQueueButtons.TABLE_BUTTONS);
+		return "";
+	}
+
+	/**
+	 * CSU_QUEUE.SELECTED of window 1001153 "Customer Security Update Queue": ticked rows -&gt; SELECTEDRECORDS / SELECTION_CODE of
+	 * SUQ_QUEUE_BUTTONS (see {@link SecurityQueueButtons#update(int)}), then the Buttons tab is reloaded (Compiere: refreshWindow(mTab, 2)).
+	 * iDempiere: the row is saved first, because the selection is counted in the DB.
+	 */
+	public String pbl_str_callout4SecurityUpdate(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		int filterId = 0;
+		try {
+			filterId = Integer.parseInt(String.valueOf(mTab.getValue("CUQUEUE_FILTER_ID")));
+		} catch (Exception e) {
+			LOG.log(Level.WARNING, "CUQUEUE_FILTER_ID", e); // Compiere: printStackTrace
+		}
+		if (filterId <= 0)
+			return "";
+		try {
+			if (!mTab.dataSave(false)) {
+				LOG.warning("CSU_QUEUE row not saved, buttons not updated");
+				return "";
+			}
+			SecurityQueueButtons.update(filterId);
+		} catch (Exception e) {
+			LOG.log(Level.SEVERE, "pbl_str_callout4SecurityUpdate", e); // Compiere: printStackTrace
+		}
+		CsQueueButtons.refreshTabs(WindowNo, SecurityQueueButtons.TABLE_BUTTONS);
+		return "";
+	}
+
+	/**
+	 * FINALIZED_DETAIL.SELECTED of window 1000329 "Finalized Customer Updates": exactly one ticked row -&gt; its UPDATETYPE / STATUS and
+	 * NO_OF_REC = 1 on the Buttons tab, else '' / '' / 0 (see {@link FinalizedButtons#update(int)}); then the Buttons tab is reloaded so the
+	 * read-only logic of Re-Open / View Details is evaluated again (Compiere: refreshWindow(mTab, 2)). iDempiere: the row is saved first,
+	 * because the selection is counted in the DB.
+	 */
+	public String pbl_str_Finalized_CU(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
+		if (value == null)
+			return "";
+		int filterId = 0;
+		try {
+			filterId = Integer.parseInt(String.valueOf(mTab.getValue("FINALIZED_FILTER_ID")));
+		} catch (Exception e) {
+			LOG.log(Level.WARNING, "FINALIZED_FILTER_ID", e); // Compiere: uncaught
+		}
+		if (filterId <= 0 || mTab.getValue("UPDATETYPE") == null || mTab.getValue("Status") == null)
+			return "";
+		try {
+			if (!mTab.dataSave(false)) {
+				LOG.warning("FINALIZED_DETAIL row not saved, buttons not updated");
+				return "";
+			}
+			FinalizedButtons.update(filterId);
+		} catch (Exception e) {
+			LOG.log(Level.SEVERE, "pbl_str_Finalized_CU", e); // Compiere: printStackTrace
+		}
+		CsQueueButtons.refreshTabs(WindowNo, FinalizedButtons.TABLE_BUTTONS);
 		return "";
 	}
 

@@ -296,6 +296,47 @@ public final class Cp52CustomerDetails {
 		return list;
 	}
 
+	/**
+	 * was plc_cls_CustomerOccupantEntry.pbl_bln_LoadCustomerDetails(custId, filterId, 2) (Occupant CNIC Entry Form, window 1001118):
+	 * only the INSERT of CU_PANEL_DETAIL (new id from AD_Sequence "cu_panel_detail"), no meter rows. Column list as in that class: no
+	 * OCCUPANT_CNIC, RURAL_URBAN from the key "RURAL_URBAN" (the panel loader uses "RURAL_URBAN_1").
+	 */
+	public static ArrayList<String> loadOccupantPanelDetail(int custId, int filterId) throws Exception {
+		return loadOccupantPanelDetail(custId, filterId, DB.getNextID(Env.getCtx(), "cu_panel_detail", null));
+	}
+
+	/**
+	 * same with the given CU_PANEL_DETAIL_ID: was pbl_cls_CustomerDetailsLoader.pbl_bln_LoadOccupantcustDtail(custId, recId, PARENT_TAB)
+	 * (Customer Updates Queue, Edit / View Details of an Occupant CNIC document), where detail id = filter id = recId
+	 */
+	public static ArrayList<String> loadOccupantPanelDetail(int custId, int filterId, int id) throws Exception {
+		HashMap<String, String> hm = getCustomerDetail(custId);
+		if (hm == null)
+			throw new NullPointerException("Customer " + custId + " not found while loading the customer details");
+		String connDate = q(hm.get("CONNECTION_DATE"));
+		if (!connDate.equals("null"))
+			connDate = "to_date(" + connDate.substring(0, 11) + "','yyyy-MM-dd')";
+		String dueDate = q(hm.get("DUE_DATE"));
+		if (!dueDate.equals("null"))
+			dueDate = "to_date(" + dueDate + ",'yyyy-MM-dd')";
+		ArrayList<String> list = new ArrayList<>();
+		list.add("insert into cu_panel_detail (cu_panel_detail_id ,cu_panel_filter_id ,PRESENTOCCUPANT,CUSTOMERID,REFERENCENO,CONNECTIONDATE,"
+				+ "OLD_REF_NO,NAME,ADDRESS,NIC,NTN,GST,TARIFF,LOAD,SECURITY_AMOUNT,BANK_GRUANTEE,ELECTRICITY_DUTY,CLASSIFICATION,SEASON_STATUS,"
+				+ "NO_OF_MTR_SET,READING_DATE,RURAL_URBAN,AREAS_AGE,DISPUTED_AMNT,DETECTION_BILL,NO_OF_ACS,NO_OF_TVS,IT_EXEMPTION,BILLING_MONTH,"
+				+ "INSTALMENT,UNPAID_DEBT,DUE_DATE,BILL_AMOUNT,UNIT_BILLED,GOVT_DEPARTMENT,LAST_BILL_PAID,AD_ORG_ID,CREATED,UPDATED,CREATEDBY,"
+				+ "UPDATEDBY,ISACTIVE,AD_CLIENT_ID)values(" + id + "," + filterId + "," + q(hm.get("PRESENT_OCCUPANT")) + ","
+				+ q(hm.get("CUSTOMER_NO")) + "," + q(hm.get("REF_NO")) + "," + connDate + "," + q(hm.get("OLD_REF_NO")) + "," + q(hm.get("NAME"))
+				+ "," + q(hm.get("ADDRESS")) + "," + q(hm.get("NIC")) + "," + q(hm.get("NTN")) + "," + q(hm.get("GST")) + ","
+				+ q(hm.get("TARIFF")) + "," + q(hm.get("LOAD")) + "," + q(hm.get("SECURITY_AMOUNT")) + "," + q(hm.get("BANKGRUANTEE")) + ","
+				+ q(hm.get("ELECTRICITY_DUTY")) + "," + q(hm.get("CLASSIFICATION")) + "," + q(hm.get("SEASON_STATUS")) + ","
+				+ q(hm.get("NO_OF_MTR_SET")) + "," + q(hm.get("READING_DATE")) + "," + q(hm.get("RURAL_URBAN")) + "," + q(hm.get("ARREARS_AGE"))
+				+ "," + q(hm.get("DISPUTED_AMNT")) + "," + "''," + q(hm.get("NO_OF_ACS")) + "," + q(hm.get("NO_OF_TVS")) + ","
+				+ q(hm.get("IT_EXEMPTION")) + "," + q(hm.get("BILLING_MONTH")) + "," + q(hm.get("INSTALMENT")) + "," + q(hm.get("UNPAID_DEBT"))
+				+ "," + dueDate + "," + q(hm.get("BILL_AMOUNT")) + "," + q(hm.get("UNIT_BILLED")) + "," + q(hm.get("GOVT_DEPARTMENT")) + ","
+				+ q(hm.get("LAST_BILL_PAID")) + "," + "0,sysdate,sysdate,0,0,'Y',0)");
+		return list;
+	}
+
 	/** was pvt_MakeMeterStatus */
 	private static String meterStatusText(Object v) {
 		if (v == null)

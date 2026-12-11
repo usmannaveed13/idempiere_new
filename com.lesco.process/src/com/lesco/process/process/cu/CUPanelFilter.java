@@ -23,6 +23,7 @@ import com.lesco.process.util.cu.pbl_cls_MiscUpdatesDocument;
 import com.lesco.process.util.cu.pbl_cls_FTDocument;
 import com.lesco.process.util.cu.pbl_cls_NameContactsDocument;
 import com.lesco.process.util.cu.pbl_cls_ReferenceNoDocument;
+import com.lesco.process.util.cu.pbl_cls_SecurityUpdationDocuments;
 
 /**
  * Port of Compiere <code>org.compiere.lesco.pbl_cls_CUPanelFilter</code> (Customer Updates Panel, AD window 1000340).
@@ -58,6 +59,8 @@ public class CUPanelFilter extends SvrProcess {
 	/** Buttons tab: Correction of Reference No -&gt; window 1000349 */
 	public static final int PROCESS_REFERENCE_NO = 1000295;
 	public static final int WINDOW_REFERENCE_NO = 1000349;
+	/** window 1001149 "Customer Security Update Pannel", tab Buttons: Update Security -&gt; window 1001151 */
+	public static final int PROCESS_UPDATE_SECURITY = 1002623;
 	/** was prt_vid_ErrorMsg_batch2636(2241) */
 	private static final String ERROR_2241 = "Error Code(2241): Batch 26 , 36 consumer COR should be change from Reconnection transaction";
 	/** was prt_vid_ErrorMsg_CU(2188) */
@@ -120,7 +123,52 @@ public class CUPanelFilter extends SvrProcess {
 			return CUFBRExemptionStateManager.addNewTxtExemptioncode(getProcessInfo(), getTable_ID(), getRecord_ID());
 		if (pid == MFEDPanel.PROCESS_ED_GOV)
 			return MFEDPanel.openEdGov(filterId(recID));
+		if (pid == PROCESS_UPDATE_SECURITY) // Step 9: window 1001149 "Customer Security Update Pannel"
+			return openSecurityUpdate(filterId(recID));
 		return CSPanelFilterButton.NOT_PORTED;
+	}
+
+	// ---------------------------------------------------------------- Update Security (1002623, window 1001149)
+
+	/**
+	 * was doIt branch 1002623 + pvt_bln_SecurityUpdates: a security update (type 13, DOC_PREAPPROVEDREFNO '123') of the customer must not be
+	 * Submitted / Editing Allowed / Supervised in this billing cycle; fills window 1001151 (pbl_cls_SecurityUpdationDocuments) and opens it
+	 * on the new CU_NAMECONTACTS_DETAIL record. Compiere's "Already in Process" dialog -&gt; error message.
+	 */
+	private String openSecurityUpdate(int filterId) {
+		try {
+			int custId = DB.getSQLValue(null, "Select CUSTOMERID from cu_panel_detail where CU_PANEL_FILTER_ID = ?", filterId);
+			String inQueue = DB.getSQLValueString(null, "SELECT UCUST_ID FROM TBL_DOC_INDEX "
+					+ " inner join TBL_CUSTOMER on doc_id = ucust_doc_id_Ref and doc_currentversion = ucust_version "
+					+ " WHERE doc_doct_id_ref in (13) AND doc_docs_id_ref in (18,7,59) AND nvl(DOC_PREAPPROVEDREFNO,0) = '123' "
+					+ " AND doc_billcyc_id_ref = (select billcyc_id FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1) AND UCUST_ID = ?", custId);
+			if (inQueue != null && !inQueue.isEmpty())
+				throw new AdempiereException(ERROR_2188);
+			int count = DB.getSQLValue(null, "SELECT count(UCUST_ID) FROM tbl_doc_index "
+					+ " inner join TBL_CUSTOMER on doc_id = ucust_doc_id_Ref and doc_currentversion = ucust_version WHERE doc_doct_id_ref = 13 "
+					+ " and DOC_BILLCYC_ID_REF = (SELECT BILLCYC_ID FROM TBL_MD_BILLINGCYCLES WHERE BILLCYC_ISCURRENT = 1) "
+					+ " AND doc_docs_id_ref in (18,7,59) AND nvl(DOC_PREAPPROVEDREFNO,0) = '123' AND UCUST_ID = ?", custId);
+			if (count != 0)
+				throw new AdempiereException("The Customer is Already in Process");
+			if (custId <= 0) // Compiere: "INVALID Customer ID From Customer Details" (console only)
+				throw new AdempiereException("Invalid Customer ID in Customer Details. Press Details first.");
+			pbl_cls_SecurityUpdationDocuments doc = new pbl_cls_SecurityUpdationDocuments();
+			boolean ok = doc.pbl_bln_StartTransaction();
+			if (ok)
+				ok = doc.pbl_bln_CopyToSecurityUpdateFromWCustID(custId);
+			if (ok)
+				ok = doc.pbl_bln_CommitTransaction();
+			else
+				doc.pbl_bln_RollbackTransaction();
+			if (!ok)
+				throw new AdempiereException("Could Not Open Security Updates !");
+			// Compiere: "StartWindowFromProcess: 1001151" + pi.setWindowRecID
+			BillInstalmentWindow.open(pbl_cls_SecurityUpdationDocuments.WINDOW_SECURITY_UPDATE, pbl_cls_SecurityUpdationDocuments.T_DETAIL,
+					"CU_NAMECONTACTS_DETAIL_ID", doc.m_int_recID);
+			return "";
+		} finally {
+			pbl_cls_Document.pbl_stc_vid_closeOpen();
+		}
 	}
 
 	/**
