@@ -1309,7 +1309,8 @@ public class CompositeADTabbox extends AbstractADTabbox
 		// solely on its isSingleRow() flag (form view for Single Row, grid view for Multi Row)
 		// and set all fields to read-only so the stacked overview panels are not editable.
 		if (headerTab.getDetailPane() != null && headerTab.getDetailPane().isConsolidatedMode()) {
-			boolean shouldBeForm = tabPanel.getGridTab().isSingleRow();
+			// LESCO: Single Row tabs listed in AD_SysConfig LESCO_CV_GRID_TABLES are shown as the multi-row table
+			boolean shouldBeForm = DetailPane.isConsolidatedFormTab(tabPanel.getGridTab());
 			boolean isForm = !tabPanel.isGridView();
 			if (shouldBeForm != isForm)
 				tabPanel.switchRowPresentation();
@@ -1317,7 +1318,7 @@ public class CompositeADTabbox extends AbstractADTabbox
 				((ADTabpanel) tabPanel).setConsolidatedReadOnly(true);
 			// For single-row (form view) child tabs, auto-size the ADTabpanel height to content
 			// via a client-side script — avoids blank space from the fixed 250px default.
-			if (tabPanel.getGridTab().isSingleRow() && tabPanel instanceof ADTabpanel) {
+			if (shouldBeForm && tabPanel instanceof ADTabpanel) {
 				String uuid = ((ADTabpanel) tabPanel).getUuid();
 				String script =
 					"setTimeout(function(){" +

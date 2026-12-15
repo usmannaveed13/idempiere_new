@@ -88,6 +88,9 @@ public class LescoProcessFactory implements IProcessFactory {
 		// Generate Pre-enter Batch Wise (1001658) and Create Provisional MR Documents (1001463)
 		CLASS_MAP.put("org.compiere.apps.cm.pbl_cls_BatchWisePreEnterGenerator", com.lesco.process.process.cm.pbl_cls_BatchWisePreEnterGenerator.class);
 		CLASS_MAP.put("org.compiere.apps.cm.pbl_cls_CreateProvisionalMRDocs", com.lesco.process.process.cm.pbl_cls_CreateProvisionalMRDocs.class);
+		// MR Pre-enter Generator (Dat File) GENERATE (1001843) and MR audit file import utility IMPORT_BTN (1002136), both from Compiere.jar
+		CLASS_MAP.put("org.compiere.rep.DatFileGenerator", com.lesco.process.process.cm.DatFileGenerator.class);
+		CLASS_MAP.put("org.compiere.Excelfile.Pbl_cls_MR_audit_import", com.lesco.process.process.cm.Pbl_cls_MR_audit_import.class);
 		// Compiere Jasper starter class name still in AD_PROCESS.CLASSNAME of the Jasper reports: no-op, iDempiere runs its own Jasper step afterwards
 		CLASS_MAP.put("net.sf.compilo.report.ReportStarter", com.lesco.process.process.report.CompiereReportStarter.class);
 	}

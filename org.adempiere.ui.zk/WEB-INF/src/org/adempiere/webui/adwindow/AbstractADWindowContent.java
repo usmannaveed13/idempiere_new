@@ -3797,6 +3797,24 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 			return;
 		}
 
+		// LESCO Consolidated View: the toolbar (with Save) is hidden there, so a new record with no typed value (e.g. a window
+		// that has only a button, like MR audit file import utility) could never be saved and the button stopped with
+		// "Record not saved. Row not found!". Save it here the same way as the toolbar Save does in Tab View.
+		GridTab lescoSelectedTab = adTabbox.getSelectedGridTab();
+		if (toolbar.isConsolidatedView() && lescoSelectedTab != null && lescoSelectedTab.isNew()
+				&& !adTabbox.needSave(true, true))
+		{
+			onSave(true, false, new Callback<Boolean>() {
+				@Override
+				public void onCallback(Boolean result) {
+					if (result) {
+						actionButton0(col, wButton);
+					}
+				}
+			});
+			return;
+		}
+
 		if (adTabbox.needSave(true, false))
 		{
 			onSave(false, true, new Callback<Boolean>() {

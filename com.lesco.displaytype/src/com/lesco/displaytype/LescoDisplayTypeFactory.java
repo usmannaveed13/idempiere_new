@@ -35,6 +35,12 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 	 * must NOT be set until the LString casts in the LESCO code have been checked.
 	 */
 	public static final int LSTRING = -1;
+	/**
+	 * Month - a date shown as month and year, as in Compiere's DisplayType (isDate, class Timestamp, format "MMMMM-yyyy").
+	 * Used by the BILL MONTH parameters of the Jasper reports (165 process parameters on LESCO). iDempiere gives it the date editor.
+	 */
+	public static final int MONTH = 10002035;
+	private static final String MONTH_FORMAT = "MMMMM-yyyy";
 
 	private static boolean isWholeNumber(int displayType) {
 		return displayType == UNSIGNED_INT_NEW || displayType == INT_NEW;
@@ -62,7 +68,7 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 
 	@Override
 	public boolean isDate(int displayType) {
-		return false;
+		return displayType == MONTH;
 	}
 
 	@Override
@@ -91,7 +97,13 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 
 	@Override
 	public SimpleDateFormat getDateFormat(int displayType, Language language, String pattern) {
-		return null;
+		if (displayType != MONTH)
+			return null;
+		Language lang = language != null ? language : Env.getLanguage(Env.getCtx());
+		Locale locale = lang != null && lang.getLocale() != null ? lang.getLocale() : Locale.US;
+		SimpleDateFormat format = new SimpleDateFormat(MONTH_FORMAT, locale);
+		format.setLenient(false);
+		return format;
 	}
 
 	@Override
@@ -105,6 +117,8 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 		case UNSIGNED_INT_NEW:
 		case INT_NEW:
 			return BigDecimal.class;
+		case MONTH:
+			return java.sql.Timestamp.class;
 		default:
 			return null;
 		}
@@ -130,6 +144,8 @@ public class LescoDisplayTypeFactory implements IDisplayTypeFactory {
 			return "IntNew";
 		case LSTRING:
 			return "LString";
+		case MONTH:
+			return "Month";
 		default:
 			return null;
 		}

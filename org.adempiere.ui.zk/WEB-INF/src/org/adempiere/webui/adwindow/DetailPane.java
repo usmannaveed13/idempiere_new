@@ -297,7 +297,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 				IADTabpanel tabPanel = getADTabpanel(i);
 				if (tabPanel == null) continue;
 
-				if (tabPanel.getGridTab().isSingleRow() && tabPanel instanceof ADTabpanel) {
+				// LESCO: isConsolidatedFormTab = Single Row tab, unless its table is listed in LESCO_CV_GRID_TABLES
+				if (isConsolidatedFormTab(tabPanel.getGridTab()) && tabPanel instanceof ADTabpanel) {
 					// Form (single-row) view: extract just the form content Vlayout so it
 					// flows naturally in the Vlayout without a Borderlayout inner scroll.
 					ADTabpanel adTab = (ADTabpanel) tabPanel;
@@ -333,8 +334,12 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					// Up to 15 records, let the browser size the grid to its natural content
 					// height (no scroll). Beyond that, cap at a fixed 250px and let the grid
 					// scroll internally, same as before.
-					if (tabPanel instanceof ADTabpanel && !tabPanel.isGridView())
+					if (tabPanel instanceof ADTabpanel && !tabPanel.isGridView()) {
 						((ADTabpanel) tabPanel).switchRowPresentation();
+						// LESCO: a Single Row tab listed in LESCO_CV_GRID_TABLES returns to its form view on exit
+						if (tabPanel.getGridTab().isSingleRow())
+							((org.zkoss.zk.ui.Component) tabPanel).setAttribute(CONSOLIDATED_FORCED_GRID, Boolean.TRUE);
+					}
 					((org.zkoss.zk.ui.Component) tabPanel).setAttribute("consolidated.tab.index", i);
 					((org.zkoss.zk.ui.Component) tabPanel).detach();
 					((org.zkoss.zk.ui.HtmlBasedComponent) tabPanel).setVisible(true);
@@ -728,7 +733,12 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 				}
 				if (tabPanel instanceof ADTabpanel)
 					((ADTabpanel) tabPanel).setConsolidatedReadOnly(false);
-				if (tabPanel.getGridTab().isSingleRow() && !tabPanel.isGridView())
+				if (Boolean.TRUE.equals(((org.zkoss.zk.ui.Component) tabPanel).getAttribute(CONSOLIDATED_FORCED_GRID))) {
+					// LESCO: Single Row tab of LESCO_CV_GRID_TABLES: back to its form view
+					if (tabPanel.isGridView())
+						tabPanel.switchRowPresentation();
+					((org.zkoss.zk.ui.Component) tabPanel).removeAttribute(CONSOLIDATED_FORCED_GRID);
+				} else if (tabPanel.getGridTab().isSingleRow() && !tabPanel.isGridView())
 					tabPanel.switchRowPresentation();
 				((org.zkoss.zk.ui.HtmlBasedComponent) tabPanel).setVisible(true);
 				// Only multi-row tabs had their style force-hidden on entry (marked via
@@ -917,6 +927,36 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 	/** AD_SysConfig (System level or client): comma separated TABLE.COLUMN list of YesNo columns that are clickable in the Consolidated View table */
 	private static final String CONSOLIDATED_EDITABLE_COLUMNS = "LESCO_CV_EDITABLE_COLUMNS";
+
+	/**
+	 * AD_SysConfig (System level or client): comma separated table names of Single Row detail tabs that the Consolidated View shows as
+	 * the multi-row table (all records) instead of a form of the current record only. The form has no record navigation in the
+	 * Consolidated View, so a Single Row tab with several records (e.g. MR_LF_TAB1, the customers of a Load Factor Exemption document)
+	 * would show only its first record. Tab View is not affected.
+	 */
+	private static final String CONSOLIDATED_GRID_TABLES = "LESCO_CV_GRID_TABLES";
+
+	/** Component attribute: a Single Row tab switched to grid presentation on Consolidated View entry (switched back on exit) */
+	private static final String CONSOLIDATED_FORCED_GRID = "consolidated.forced.grid";
+
+	/**
+	 * LESCO: presentation of a detail tab in the Consolidated View.
+	 * @return true = form of the current record (Single Row tab), false = multi-row table (Multi Row tab, or Single Row tab whose table
+	 *         is listed in AD_SysConfig LESCO_CV_GRID_TABLES)
+	 */
+	public static boolean isConsolidatedFormTab(GridTab gridTab) {
+		if (gridTab == null || !gridTab.isSingleRow())
+			return false;
+		String value = MSysConfig.getValue(CONSOLIDATED_GRID_TABLES, "", Env.getAD_Client_ID(Env.getCtx()));
+		if (value == null || value.trim().length() == 0)
+			return true;
+		String table = gridTab.getTableName();
+		for (String e : value.split(",")) {
+			if (e.trim().equalsIgnoreCase(table))
+				return false;
+		}
+		return true;
+	}
 
 	/**
 	 * LESCO: read AD_SysConfig LESCO_CV_EDITABLE_COLUMNS.

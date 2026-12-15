@@ -110,7 +110,8 @@ public final class CmWebFile {
 			@Override
 			public void onEvent(Event event) throws Exception {
 				try {
-					Fileupload.get(null, title, "Upload", 1, -1, true, new EventListener<UploadEvent>() {
+					// params must not be null: ZK puts its own keys into the map (NullPointerException otherwise)
+					Fileupload.get(new java.util.HashMap<String, Object>(), title, "Upload", 1, -1, true, new EventListener<UploadEvent>() {
 						@Override
 						public void onEvent(UploadEvent e) throws Exception {
 							try {
