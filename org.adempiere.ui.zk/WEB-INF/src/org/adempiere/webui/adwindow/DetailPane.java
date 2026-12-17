@@ -259,6 +259,10 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					"overflow: auto; padding: 0; box-sizing: border-box; "
 							+ "border: 1px solid #c8c8c8; border-radius: 3px; "
 							+ "background: #fff; margin: 0 16px 16px 16px;");
+			// LESCO UI 8: LESCO look windows -> sections can stand side by side (Section Width, CSS in ADTabpanel)
+			if (headerTabParam != null && headerTabParam.getGridTab() != null
+					&& ADTabpanel.isLescoUIWindow(headerTabParam.getGridTab().getAD_Window_ID()))
+				consolidatedLayout.setSclass("lesco-cv-layout");
 
 			if (headerTabParam instanceof ADTabpanel) {
 				ADTabpanel headerADTab = (ADTabpanel) headerTabParam;
@@ -494,9 +498,18 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					final GridTab customTableGridTab = tabPanel.getGridTab();
 					Div customTablePlaceholder = new Div();
 					// LESCO_CV_UI_WINDOWS: the table sits in a bordered box like the form sections (new component, dropped on exit)
-					if (ADTabpanel.isLescoUIWindow(customTableGridTab.getAD_Window_ID()))
+					if (ADTabpanel.isLescoUIWindow(customTableGridTab.getAD_Window_ID())) {
 						customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
-								+ "padding: 8px 10px; background: #fff; min-height: 80px; overflow-x: auto;");
+								+ "padding: 8px 10px; min-height: 80px; overflow-x: auto; "
+								// LESCO UI 9 Section Background of the table section (empty = white)
+								+ "background: " + ADTabpanel.lescoSectionBackground(customTableGridTab) + ";");
+						// LESCO UI 8 Section Width of the table section (side by side)
+						String widthSclass = ADTabpanel.lescoSectionWidthSclass(customTableGridTab);
+						if (widthSclass != null)
+							customTablePlaceholder.setSclass(widthSclass);
+						// LESCO UI 10 Jump Bar: this box is the scroll target of the table section's link
+						customTablePlaceholder.setAttribute(LESCO_JUMP_TAB, customTableGridTab);
+					}
 					consolidatedLayout.appendChild(customTablePlaceholder);
 					// Register for batch build — fired in a single echo event after the loop
 					pendingMultiRowBuilds.add(new Object[]{customTablePlaceholder, customTableGridTab});
@@ -580,6 +593,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 				}
 
 			}
+
+			// LESCO UI 10: Window UI Customization "Show Jump Bar" -> links to every section at the top
+			if (headerTabParam != null && headerTabParam.getGridTab() != null
+					&& ADTabpanel.isLescoJumpBarWindow(headerTabParam.getGridTab().getAD_Window_ID()))
+				addLescoJumpBar(headerTabParam);
 
 			// 2026-07-06
 			// Ahmad Raza: One echo event processes all pending Multi Row table builds together.
@@ -846,6 +864,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		// its real content width with no trailing blank space, regardless of the wrapper's
 		// own (invisible) full width.
 		wrapper.setStyle("max-width: 100%; overflow-x: auto; margin: 8px 16px;");
+		// LESCO UI 11 Max Height: a longer table scrolls inside this wrapper (same box as the side scroll, so the
+		// header row below can stay on top); 0 = no limit = old behaviour
+		final int maxHeight = ADTabpanel.lescoSectionMaxHeight(gridTab);
+		if (maxHeight > 0)
+			wrapper.setStyle("max-width: 100%; overflow: auto; margin: 8px 16px; max-height: " + maxHeight + "px;");
 
 		Table table = new Table();
 		table.setSclass("consolidated-custom-table");
@@ -868,7 +891,10 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 			th.setStyle("background: #eef3fa; border: 1px solid #c8c8c8; padding: 4px 8px; "
 					+ "font-weight: 600; font-size: 12px; text-align: center; white-space: nowrap; "
 					+ "width: " + widthPx + "px; min-width: " + widthPx + "px; box-sizing: border-box; "
-					+ "position: relative; user-select: none;");
+					// LESCO UI 11: with Max Height the header row stays on top while the rows scroll (sticky is
+					// positioned too, so the column resize handle inside keeps working)
+					+ (maxHeight > 0 ? "position: sticky; top: 0; z-index: 2; " : "position: relative; ")
+					+ "user-select: none;");
 			String header = field.getHeader();
 			if (header != null) {
 				String[] words = header.trim().split("\\s+");
@@ -927,6 +953,79 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 		wrapper.appendChild(table);
 		return wrapper;
+	}
+
+	/** LESCO UI 10: attribute of a table section box (multi-row placeholder) = its GridTab, for the Jump Bar link */
+	private static final String LESCO_JUMP_TAB = "lesco.jump.tab";
+
+	/**
+	 * LESCO UI 10 "Show Jump Bar": puts a bar at the top of the Consolidated View with one link per section, in page
+	 * order (form sections: their title, else Tab Customization Name / tab name; table sections: Tab Customization Name /
+	 * tab name). The bar stays at the top while scrolling (sticky); a click scrolls smoothly to the section, below the
+	 * bar. Links of hidden sections (display logic) are hidden in the browser. All client side, no server round trip.
+	 * The bar is a new component of consolidatedLayout without any "consolidated.*" attribute, so the exit / refresh
+	 * code ignores it and it is dropped together with consolidatedLayout. Fewer than 2 sections = no bar.
+	 */
+	private void addLescoJumpBar(IADTabpanel headerTabParam) {
+		List<Object[]> links = new ArrayList<>(); // {scroll target, link text}
+		for (org.zkoss.zk.ui.Component c : consolidatedLayout.getChildren()) {
+			ADTabpanel adTab = null;
+			if (Boolean.TRUE.equals(c.getAttribute("consolidated.header.div")) && headerTabParam instanceof ADTabpanel) {
+				adTab = (ADTabpanel) headerTabParam;
+			} else if (c.getAttribute("consolidated.form.div") instanceof Integer) {
+				IADTabpanel p = getADTabpanel((Integer) c.getAttribute("consolidated.form.div"));
+				if (p instanceof ADTabpanel)
+					adTab = (ADTabpanel) p;
+			}
+			if (adTab != null) {
+				org.zkoss.zk.ui.Component box = adTab.getLescoSectionBox();
+				if (box == null)
+					continue;
+				String text = adTab.getLescoSectionTitle();
+				links.add(new Object[] { box, text != null ? text : ADTabpanel.lescoSectionLinkText(adTab.getGridTab()) });
+			} else if (c.getAttribute(LESCO_JUMP_TAB) instanceof GridTab) {
+				links.add(new Object[] { c, ADTabpanel.lescoSectionLinkText((GridTab) c.getAttribute(LESCO_JUMP_TAB)) });
+			}
+		}
+		if (links.size() < 2)
+			return;
+
+		Div bar = new Div();
+		bar.setSclass("lesco-cv-jumpbar");
+		bar.setStyle("position: sticky; top: 0; z-index: 5; background: #f4f7fb; border-bottom: 1px solid #c9d4e2; "
+				+ "padding: 5px 12px; box-sizing: border-box; width: 100%;");
+		consolidatedLayout.insertBefore(bar, consolidatedLayout.getFirstChild());
+
+		org.zkoss.zul.Label goTo = new org.zkoss.zul.Label("Go to:");
+		goTo.setStyle("color: #1f3b63; font-weight: 600; font-size: 12px; margin-right: 8px;");
+		bar.appendChild(goTo);
+		String barId = bar.getUuid();
+		for (Object[] link : links) {
+			org.zkoss.zk.ui.Component target = (org.zkoss.zk.ui.Component) link[0];
+			org.zkoss.zul.A a = new org.zkoss.zul.A((String) link[1]);
+			a.setStyle("display: inline-block; padding: 1px 10px; margin: 2px 6px 2px 0; font-size: 12px; "
+					+ "color: #1f3b63 !important; background: #fff; border: 1px solid #c9d4e2; border-radius: 10px; "
+					+ "text-decoration: none; cursor: pointer;");
+			a.setClientAttribute("data-lesco-target", target.getUuid());
+			// scroll the nearest scrolling box so the section starts just below the (sticky) bar
+			a.setWidgetListener("onClick", "var t=document.getElementById('" + target.getUuid() + "');"
+					+ "if(!t||t.offsetParent===null)return;"
+					+ "var s=t.parentNode;"
+					+ "while(s&&s!==document.body&&!(s.scrollHeight>s.clientHeight+1"
+					+ "&&/(auto|scroll)/.test(getComputedStyle(s).overflowY)))s=s.parentNode;"
+					+ "var b=document.getElementById('" + barId + "');var off=(b?b.offsetHeight:0)+6;"
+					+ "if(s&&s!==document.body){s.scrollTo({top:s.scrollTop+t.getBoundingClientRect().top"
+					+ "-s.getBoundingClientRect().top-off,behavior:'smooth'});}"
+					+ "else{t.scrollIntoView({behavior:'smooth',block:'start'});}");
+			bar.appendChild(a);
+		}
+		// hide the links of hidden sections (display logic), checked when shown and again on mouse over
+		String hideHidden = "var n=this.$n();if(!n)return;"
+				+ "n.querySelectorAll('[data-lesco-target]').forEach(function(a){"
+				+ "var t=document.getElementById(a.getAttribute('data-lesco-target'));"
+				+ "a.style.display=(!t||t.offsetParent===null)?'none':'inline-block';});";
+		bar.setWidgetListener("onBind", "var w=this;setTimeout(function(){(function(){" + hideHidden + "}).call(w);},300);");
+		bar.setWidgetListener("onMouseOver", hideHidden);
 	}
 
 	/** AD_SysConfig (System level or client): comma separated TABLE.COLUMN list of YesNo columns that are clickable in the Consolidated View table */

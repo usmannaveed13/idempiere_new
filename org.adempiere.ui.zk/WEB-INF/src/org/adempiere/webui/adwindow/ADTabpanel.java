@@ -2783,6 +2783,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 	 * new_ui\01_ui_custom_ad_apply.sql), read only here, only for the Consolidated View of LESCO_CV_UI_WINDOWS windows.
 	 *   Tab Customization:   LESCO_UI_Columns (1-4), LESCO_UI_Collapsible, LESCO_UI_StartCollapsed,
 	 *                        LESCO_UI_LabelPosition (L/T), LESCO_UI_SectionColor
+	 *                        (+ UI 8 LESCO_UI_SectionWidth, UI 9 LESCO_UI_SectionBgColor)
 	 *   Field Customization: LESCO_UI_ButtonColor (N/B/G/O/R), LESCO_UI_ButtonWidth, LESCO_UI_InputWidth,
 	 *                        LESCO_UI_SpaceBefore, LESCO_UI_GroupTitle
 	 * Empty = today's LESCO look. A DB without these columns simply gives empty values.
@@ -2792,8 +2793,77 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 	private int lescoSectionColumns = 3;
 	private boolean lescoSectionLabelTop = false;
 	private String lescoSectionColor = null;
+	/** LESCO UI 10: title shown on this tab's Consolidated View section (null = no title) */
+	private String lescoSectionTitleText = null;
+
+	/** LESCO UI 10 Jump Bar: title of this tab's Consolidated View section, null if it has none */
+	public String getLescoSectionTitle() {
+		return consolidatedGrid != null ? lescoSectionTitleText : null;
+	}
+
+	/** LESCO UI 10 Jump Bar: the section box of this tab in the Consolidated View (scroll target), null outside it */
+	public Component getLescoSectionBox() {
+		return consolidatedGrid;
+	}
+
+	/**
+	 * LESCO UI 10: Window UI Customization "Show Jump Bar" (LESCO_UI_JumpBar, script new_ui\07) is Yes for the window
+	 * (LESCO look windows only).
+	 */
+	public static boolean isLescoJumpBarWindow(int adWindowId) {
+		return adWindowId > 0 && isLescoUIWindow(adWindowId) && "Y".equals(lescoWindowSetting(adWindowId, "LESCO_UI_JumpBar"));
+	}
+
+	/** LESCO UI 10 Jump Bar: link text of a section without a title = Tab Customization Name, else the tab name */
+	public static String lescoSectionLinkText(GridTab tab) {
+		if (tab == null)
+			return "";
+		org.compiere.model.MUserDefTab udTab = org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
+				tab.getAD_Window_ID());
+		if (udTab != null && !Util.isEmpty(udTab.getName(), true))
+			return udTab.getName();
+		return tab.getName();
+	}
+
 	/** LESCO UI 3: default colour of section border / title */
 	private static final String LESCO_CV_TITLE_COLOR = "#1f3b63";
+
+	/**
+	 * LESCO UI 8: CSS class of the Tab Customization "Section Width" of a tab (LESCO look windows only):
+	 * H = lesco-cv-w-half, T = lesco-cv-w-third, W = lesco-cv-w-twothirds; Full / empty = null (full width).
+	 */
+	public static String lescoSectionWidthSclass(GridTab tab) {
+		if (tab == null || !isLescoUIWindow(tab.getAD_Window_ID()))
+			return null;
+		String width = lescoUDString(org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
+				tab.getAD_Window_ID()), "LESCO_UI_SectionWidth");
+		return "H".equals(width) ? "lesco-cv-w-half" : "T".equals(width) ? "lesco-cv-w-third"
+				: "W".equals(width) ? "lesco-cv-w-twothirds" : null;
+	}
+
+	/**
+	 * LESCO UI 9: CSS background of a section from the Tab Customization "Section Background"
+	 * (LESCO_UI_SectionBgColor, script new_ui\06), LESCO look windows only; empty / invalid = "#fff" (today's look).
+	 */
+	public static String lescoSectionBackground(GridTab tab) {
+		if (tab == null || !isLescoUIWindow(tab.getAD_Window_ID()))
+			return "#fff";
+		String color = lescoCssColor(lescoUDString(org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
+				tab.getAD_Window_ID()), "LESCO_UI_SectionBgColor"));
+		return color != null ? color : "#fff";
+	}
+
+	/**
+	 * LESCO UI 11: Tab Customization "Max Height (px)" (LESCO_UI_MaxHeight, script new_ui\08) of a section, LESCO look
+	 * windows only; 0 = no limit (empty, or under 100 = too small to use).
+	 */
+	public static int lescoSectionMaxHeight(GridTab tab) {
+		if (tab == null || !isLescoUIWindow(tab.getAD_Window_ID()))
+			return 0;
+		int height = lescoUDInt(org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
+				tab.getAD_Window_ID()), "LESCO_UI_MaxHeight");
+		return height >= 100 ? height : 0;
+	}
 
 	/** LESCO UI 3: value of a column of a customization row, null if no row or no such column */
 	private static Object lescoUDValue(PO po, String column) {
@@ -3115,6 +3185,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		lescoSectionColumns = 3;
 		lescoSectionLabelTop = false;
 		lescoSectionColor = null;
+		lescoSectionTitleText = null;
 		if (isLescoButtonRowWindow()) {
 			// Window Customization: the Name of the Tab Customization is the section title
 			org.compiere.model.MUserDefTab udTab = org.compiere.model.MUserDefTab.get(Env.getCtx(),
@@ -3126,9 +3197,19 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			lescoSectionColor = lescoCssColor(lescoUDString(udTab, "LESCO_UI_SectionColor"));
 			boolean collapsible = "Y".equals(lescoUDString(udTab, "LESCO_UI_Collapsible"));
 			boolean startCollapsed = collapsible && "Y".equals(lescoUDString(udTab, "LESCO_UI_StartCollapsed"));
+			String sectionBackground = lescoSectionBackground(gridTab);
+			// LESCO UI 11 Max Height: a taller section scrolls inside its own box (0 = no limit)
+			int maxHeight = lescoSectionMaxHeight(gridTab);
 			grid.setStyle("display: grid; grid-template-columns: repeat(" + lescoSectionColumns + ", 1fr); "
-					+ "padding: 6px 10px; " + LESCO_CV_SECTION_STYLE + "width: calc(100% - 24px); background: #fff;"
-					+ (lescoSectionColor != null ? " border-color: " + lescoSectionColor + ";" : ""));
+					+ "padding: 6px 10px; " + LESCO_CV_SECTION_STYLE + "width: calc(100% - 24px); "
+					// LESCO UI 9 Section Background (empty = white)
+					+ "background: " + sectionBackground + ";"
+					+ (lescoSectionColor != null ? " border-color: " + lescoSectionColor + ";" : "")
+					+ (maxHeight > 0 ? " max-height: " + maxHeight + "px; overflow-y: auto;" : ""));
+			// LESCO UI 8 Section Width: class read by the side-by-side CSS of the Consolidated View layout
+			String widthSclass = lescoSectionWidthSclass(gridTab);
+			if (widthSclass != null)
+				LayoutUtils.addSclass(widthSclass, grid);
 			String groupTitle = null;
 			if (udTab != null && !Util.isEmpty(udTab.getName(), true))
 				groupTitle = udTab.getName();
@@ -3146,6 +3227,8 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			// a collapsible section always needs a title to click on
 			if (groupTitle == null && collapsible)
 				groupTitle = gridTab.getName();
+			// LESCO UI 10 Jump Bar: the link of this section uses the same text as its title
+			lescoSectionTitleText = groupTitle;
 			if (groupTitle != null) {
 				Div title = new Div();
 				title.setSclass("lesco-cv-section-title");
@@ -3153,7 +3236,11 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				title.setStyle("grid-column: 1 / -1; font-weight: 600; font-size: 13px; color: " + color + "; "
 						+ "border-bottom: 1px solid " + (lescoSectionColor != null ? lescoSectionColor : "#c9d4e2")
 						+ "; padding: 0 0 4px 0; margin-bottom: 6px;"
-						+ (collapsible ? " cursor: pointer; user-select: none;" : ""));
+						+ (collapsible ? " cursor: pointer; user-select: none;" : "")
+						// LESCO UI 11: in a section with Max Height the title stays on top while its fields scroll
+						// (the shadow covers the 6px top padding of the box, so no field shows above the title)
+						+ (maxHeight > 0 ? " position: sticky; top: 0; z-index: 2; background: " + sectionBackground
+								+ "; box-shadow: 0 -6px 0 0 " + sectionBackground + ";" : ""));
 				final org.zkoss.zul.Label titleLabel = new org.zkoss.zul.Label(
 						collapsible ? (startCollapsed ? "▸ " : "▾ ") + groupTitle : groupTitle);
 				// the theme colours every z-label itself, so the colour must be on the label (the Div colour is ignored)
@@ -3164,7 +3251,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 					// LESCO UI 3 Collapsible Section: a click on the title hides / shows everything else of the section
 					// (CSS class, so the display logic of the fields keeps working underneath)
 					if (startCollapsed)
-						grid.setSclass("consolidated-3col-grid lesco-cv-collapsed");
+						LayoutUtils.addSclass("lesco-cv-collapsed", grid);
 					final Div sectionGrid = grid;
 					final String titleText = groupTitle;
 					title.addEventListener(Events.ON_CLICK, new EventListener<Event>() {
@@ -3172,8 +3259,11 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 						public void onEvent(Event event) throws Exception {
 							boolean collapsed = sectionGrid.getSclass() != null
 									&& sectionGrid.getSclass().contains("lesco-cv-collapsed");
-							sectionGrid.setSclass(collapsed ? "consolidated-3col-grid"
-									: "consolidated-3col-grid lesco-cv-collapsed");
+							// add / remove only the collapsed class (keeps the Section Width class)
+							if (collapsed)
+								LayoutUtils.removeSclass("lesco-cv-collapsed", sectionGrid);
+							else
+								LayoutUtils.addSclass("lesco-cv-collapsed", sectionGrid);
 							titleLabel.setValue((collapsed ? "▾ " : "▸ ") + titleText);
 						}
 					});
@@ -3267,7 +3357,27 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				+ ".consolidated-3col-grid.lesco-cv-collapsed > *:not(.lesco-cv-section-title) { "
 				+ "display: none !important; } "
 				+ ".consolidated-3col-grid.lesco-cv-collapsed > .lesco-cv-section-title { "
-				+ "border-bottom: none !important; margin-bottom: 0 !important; padding-bottom: 0 !important; }");
+				+ "border-bottom: none !important; margin-bottom: 0 !important; padding-bottom: 0 !important; } "
+				// LESCO UI 8 Section Width (side by side): the Consolidated View Vlayout (sclass lesco-cv-layout, set by
+				// DetailPane) becomes a wrapping flex row; its inner wrappers are "display: contents", so every section
+				// (form div / table placeholder) is a flex item: full width, or half / third / two thirds when its section
+				// carries a lesco-cv-w-* class. A wrapper ZK hid itself (inline display:none) stays hidden.
+				+ ".z-vlayout.lesco-cv-layout { display: flex !important; flex-wrap: wrap !important; "
+				+ "align-items: flex-start; align-content: flex-start; } "
+				+ ".lesco-cv-layout > .z-vlayout-inner { display: contents; } "
+				// shrink 1: a full-width table box (100% + its 24px margins) shrinks into its row, no horizontal scrollbar
+				+ ".lesco-cv-layout > .z-vlayout-inner > * { flex: 1 1 100%; max-width: 100%; min-width: 0; "
+				+ "box-sizing: border-box; } "
+				// form sections: the flex item is the form div (no margin), the bordered grid inside has the margins
+				+ ".lesco-cv-layout > .z-vlayout-inner > *:has(.lesco-cv-w-half) { flex-basis: 50%; max-width: 50%; } "
+				+ ".lesco-cv-layout > .z-vlayout-inner > *:has(.lesco-cv-w-third) { flex-basis: 33.333%; max-width: 33.333%; } "
+				+ ".lesco-cv-layout > .z-vlayout-inner > *:has(.lesco-cv-w-twothirds) { flex-basis: 66.666%; max-width: 66.666%; } "
+				// table sections: the flex item is the bordered box itself, with 12px left + right margin
+				+ ".lesco-cv-layout > .z-vlayout-inner > .lesco-cv-w-half { flex-basis: calc(50% - 24px); max-width: calc(50% - 24px); } "
+				+ ".lesco-cv-layout > .z-vlayout-inner > .lesco-cv-w-third { flex-basis: calc(33.333% - 24px); max-width: calc(33.333% - 24px); } "
+				+ ".lesco-cv-layout > .z-vlayout-inner > .lesco-cv-w-twothirds { flex-basis: calc(66.666% - 24px); max-width: calc(66.666% - 24px); } "
+				+ "@media (max-width: 1000px) { .lesco-cv-layout > .z-vlayout-inner > * { "
+				+ "flex-basis: 100% !important; max-width: 100% !important; } }");
 		grid.appendChild(compactStyle);
 
 		List<Object[]> units = new ArrayList<Object[]>();
