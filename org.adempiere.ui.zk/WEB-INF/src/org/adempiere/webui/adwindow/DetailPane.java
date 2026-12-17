@@ -493,6 +493,10 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 					final GridTab customTableGridTab = tabPanel.getGridTab();
 					Div customTablePlaceholder = new Div();
+					// LESCO_CV_UI_WINDOWS: the table sits in a bordered box like the form sections (new component, dropped on exit)
+					if (ADTabpanel.isLescoUIWindow(customTableGridTab.getAD_Window_ID()))
+						customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
+								+ "padding: 8px 10px; background: #fff; min-height: 80px; overflow-x: auto;");
 					consolidatedLayout.appendChild(customTablePlaceholder);
 					// Register for batch build — fired in a single echo event after the loop
 					pendingMultiRowBuilds.add(new Object[]{customTablePlaceholder, customTableGridTab});

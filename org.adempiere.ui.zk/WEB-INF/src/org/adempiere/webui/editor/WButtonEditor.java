@@ -44,6 +44,7 @@ import org.compiere.util.DisplayType;
 import org.compiere.util.Env;
 import org.compiere.util.Msg;
 import org.compiere.util.NamePair;
+import org.compiere.util.Util;
 import org.zkoss.zk.ui.event.Event;
 import org.zkoss.zk.ui.event.Events;
 
@@ -120,7 +121,7 @@ public class WButtonEditor extends WEditor implements IProcessButton
      */
     public WButtonEditor(GridField gridField, int rowIndex, boolean tableEditor, IEditorConfiguration editorConfiguration) {
         super(new Button(), gridField, rowIndex, tableEditor, editorConfiguration);
-        m_text = gridField.getHeader();
+        m_text = Util.cleanAmp(gridField.getHeader()); // LESCO: drop the Compiere Alt-key "&" (e.g. "&Print Bill")
         AD_Process_ID = gridField.getAD_Process_ID();
         AD_InfoWindow_ID = gridField.getAD_InfoWindow_ID();
         getComponent().setAttribute(EDITOR_ATTRIBUTE, this);
@@ -159,7 +160,7 @@ public class WButtonEditor extends WEditor implements IProcessButton
     private void init()
     {
         label.setValue(" ");
-        getComponent().setLabel(gridField.getHeader());
+        getComponent().setLabel(Util.cleanAmp(gridField.getHeader())); // LESCO: drop the Compiere Alt-key "&"
         getComponent().setTooltiptext(gridField.getDescription());
         
         String columnName = super.getColumnName();

@@ -759,6 +759,32 @@ public class DefaultDesktop extends TabbedDesktop implements MenuListener, Seria
     }
 
 	/**
+	 * LESCO UI 5: browser tab opened by "Open in New Browser Tab" (URL parameter LescoCV=Y): show only the window
+	 * content, no page header (logo, search, user), no side panel (menu, favorites) and no help panel. Only for this
+	 * browser tab (own ZK desktop); no user preference is changed.
+	 */
+	public void lescoShowContentOnly() {
+		if (layout == null)
+			return;
+		if (layout.getNorth() != null)
+			layout.getNorth().setVisible(false);
+		if (layout.getWest() != null)
+			layout.getWest().setVisible(false);
+		if (layout.getEast() != null)
+			layout.getEast().setVisible(false);
+		if (showHeader != null)
+			showHeader.setVisible(false);
+		// also the window tab strip (Home / window name) and its buttons (home, tab list, collapse, help)
+		if (windowContainer != null && windowContainer.getComponent() != null) {
+			if (windowContainer.getComponent().getTabs() != null)
+				windowContainer.getComponent().getTabs().setVisible(false);
+			if (windowContainer.getToobar() != null)
+				windowContainer.getToobar().setVisible(false);
+		}
+		Clients.resize(layout);
+	}
+
+	/**
 	 * Make page/desktop header visible again
 	 */
 	protected void restoreHeader() {

@@ -117,6 +117,8 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
     private Combobox fViewMode;
     /** button to toggle the Detail Record pane, shown next to fViewMode in Tab View **/
     private ToolBarButton btnDetailToggle;
+    /** LESCO UI 5: "Open in New Browser Tab" button next to fViewMode (Window UI Customization switch) **/
+    private ToolBarButton btnLescoNewTab;
 	private MUserQuery[] userQueries;
 	private MUserQuery selectedUserQuery;
 
@@ -442,6 +444,21 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
     		        		windowContent.onDetailRecordToggle();
     		        });
     		        this.appendChild(btnDetailToggle);
+    		        // LESCO UI 5: "Open in New Browser Tab" (Window UI Customization switch), next to the view dropdown;
+    		        // not in the buttons map, so it stays visible in Consolidated View too
+    		        btnLescoNewTab = new ToolBarButton("");
+    		        btnLescoNewTab.setName(BTNPREFIX + "LescoNewTab");
+    		        btnLescoNewTab.setId(btnLescoNewTab.getName());
+    		        btnLescoNewTab.setIconSclass("z-icon-external-link");
+    		        LayoutUtils.addSclass("toolbar-button", btnLescoNewTab);
+    		        LayoutUtils.addSclass("font-icon-toolbar-button", btnLescoNewTab);
+    		        btnLescoNewTab.setTooltiptext("Open in new browser tab (Consolidated View)");
+    		        btnLescoNewTab.setVisible(false); // shown by setViewModeVisible for windows with the switch on
+    		        btnLescoNewTab.addEventListener(Events.ON_CLICK, evt -> {
+    		        	if (windowContent != null)
+    		        		windowContent.onLescoOpenInNewTab();
+    		        });
+    		        this.appendChild(btnLescoNewTab);
         		}
         	}
         }
@@ -1253,8 +1270,18 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
 				}
 			}
 		}
+		// LESCO UI 5: the loop above makes every hidden toolbar button visible; the "Open in New Browser Tab" button
+		// must follow its Window UI Customization switch again
+		updateLescoNewTabButton();
 		pressedLogic();
 		readOnlyLogic();
+	}
+
+	/** LESCO UI 5: "Open in New Browser Tab" visible only with the view dropdown and the switch = Yes for the window */
+	private void updateLescoNewTabButton() {
+		if (btnLescoNewTab != null)
+			btnLescoNewTab.setVisible(fViewMode != null && fViewMode.isVisible() && windowContent != null
+					&& windowContent.isLescoOpenInNewTab());
 	}
 	
 	/**
@@ -1629,6 +1656,8 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
 	public void setViewModeVisible(boolean visible) {
 		if (fViewMode != null)
 			fViewMode.setVisible(visible);
+		// LESCO UI 5: the "Open in New Browser Tab" button goes with the view dropdown, if switched on for the window
+		updateLescoNewTabButton();
 	}
 
 	/**

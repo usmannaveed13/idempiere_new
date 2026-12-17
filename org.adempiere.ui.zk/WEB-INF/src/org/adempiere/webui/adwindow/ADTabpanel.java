@@ -2679,6 +2679,231 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		originalParent.appendChild(unit);
 	}
 
+	/** LESCO: AD_SysConfig key, comma separated AD_Window_IDs with the LESCO Consolidated View look (UI settings phase):
+	 *  buttons side by side, sections in bordered boxes with their field-group title */
+	public static final String LESCO_CV_UI_WINDOWS = "LESCO_CV_UI_WINDOWS";
+	/** LESCO: default of {@link #LESCO_CV_UI_WINDOWS}: 1000376 Customer Services Panel, 229 Window UI Customization */
+	private static final String LESCO_CV_UI_WINDOWS_DEFAULT = "1000376,229";
+	/** LESCO UI 4: AD_SysConfig key, comma separated AD_Window_IDs whose Consolidated View sections are titled with the
+	 *  tab name (instead of the first field group) and show every field group as a sub-title inside the section */
+	public static final String LESCO_CV_TAB_TITLE_WINDOWS = "LESCO_CV_TAB_TITLE_WINDOWS";
+	/** LESCO UI 4: default of {@link #LESCO_CV_TAB_TITLE_WINDOWS}: 229 Window UI Customization */
+	private static final String LESCO_CV_TAB_TITLE_WINDOWS_DEFAULT = "229";
+	/** LESCO: one equal width for every button of such a row */
+	private static final String LESCO_BUTTON_ROW_WIDTH = "160px";
+	/** LESCO: at most this many buttons per line (Compiere Customer Services Panel: 6); fewer when the box is narrower */
+	private static final int LESCO_BUTTON_ROW_PER_LINE = 6;
+	/** LESCO: bordered box of one Consolidated View section */
+	public static final String LESCO_CV_SECTION_STYLE = "border: 1px solid #c9d4e2; border-radius: 4px; "
+			+ "margin: 6px 12px; box-sizing: border-box; ";
+
+	/** LESCO: true if the window is listed in AD_SysConfig {@link #LESCO_CV_UI_WINDOWS} */
+	public static boolean isLescoUIWindow(int AD_Window_ID) {
+		// LESCO UI 5: Window UI Customization "Border Layout" Yes / No wins; empty = the System Config list
+		String borderLayout = lescoWindowSetting(AD_Window_ID, "LESCO_UI_BorderLayout");
+		if (borderLayout != null)
+			return "Y".equals(borderLayout);
+		return isLescoWindowListed(LESCO_CV_UI_WINDOWS, LESCO_CV_UI_WINDOWS_DEFAULT, AD_Window_ID);
+	}
+
+	/**
+	 * LESCO UI 5: a window-level setting of the Window UI Customization (AD_UserDef_Win) that matches the current
+	 * login (client / role / user / language), e.g. LESCO_UI_BorderLayout, LESCO_UI_OpenNewTab.
+	 * @return "Y" / "N" / text, or null if no customization row or the value is empty
+	 */
+	public static String lescoWindowSetting(int AD_Window_ID, String column) {
+		if (AD_Window_ID <= 0)
+			return null;
+		return lescoUDString(org.compiere.model.MUserDefWin.getBestMatch(Env.getCtx(), AD_Window_ID), column);
+	}
+
+	/** LESCO: true if the window is in the comma separated AD_Window_ID list of the AD_SysConfig key */
+	private static boolean isLescoWindowListed(String sysConfigKey, String defaultList, int AD_Window_ID) {
+		String list = org.compiere.model.MSysConfig.getValue(sysConfigKey, defaultList,
+				Env.getAD_Client_ID(Env.getCtx()));
+		String windowId = String.valueOf(AD_Window_ID);
+		for (String id : list.split(",")) {
+			if (id.trim().equals(windowId))
+				return true;
+		}
+		return false;
+	}
+
+	/** LESCO UI 4: true if this tab's window is listed in AD_SysConfig {@link #LESCO_CV_TAB_TITLE_WINDOWS} */
+	private boolean isLescoTabTitleWindow() {
+		return isLescoButtonRowWindow() && isLescoWindowListed(LESCO_CV_TAB_TITLE_WINDOWS,
+				LESCO_CV_TAB_TITLE_WINDOWS_DEFAULT, gridTab.getAD_Window_ID());
+	}
+
+	/** LESCO: true if this tab's window is listed in AD_SysConfig {@link #LESCO_CV_UI_WINDOWS} */
+	private boolean isLescoButtonRowWindow() {
+		return gridTab != null && isLescoUIWindow(gridTab.getAD_Window_ID());
+	}
+
+	/*
+	 * LESCO user-controlled layout (UI settings phase): the iDempiere "Window Customization" window (AD_UserDef_Win /
+	 * Tab / Field, iDempiere-only tables, Compiere does not read them). iDempiere itself already applies Name (label),
+	 * Displayed (hide), Seq No (order) and the tab Name to both views; the Consolidated View of a LESCO_CV_UI_WINDOWS
+	 * window also follows Same Line (new row) and Column Span (width) of the customization row. A value left empty in
+	 * the customization = automatic layout (3 fields per row), as before.
+	 */
+
+	/** LESCO: the Window Customization row of the field for the current user/role, or null (also for non-LESCO windows) */
+	private org.compiere.model.MUserDefField lescoCustomField(GridField field) {
+		if (!isLescoButtonRowWindow() || field == null)
+			return null;
+		return org.compiere.model.MUserDefField.get(Env.getCtx(), field.getAD_Field_ID(), gridTab.getAD_Tab_ID(),
+				gridTab.getAD_Window_ID());
+	}
+
+	/** LESCO: customized Same Line: TRUE = stays on the row of the field before, FALSE = starts a new row, null = not set */
+	private Boolean lescoCustomSameLine(GridField field) {
+		org.compiere.model.MUserDefField ud = lescoCustomField(field);
+		if (ud == null || ud.getIsSameLine() == null)
+			return null;
+		return "Y".equals(ud.getIsSameLine());
+	}
+
+	/**
+	 * LESCO: customized Column Span as columns of the 3-column Consolidated View grid. Column Span counts the input
+	 * columns of the Tab View grid (normal field = 2), so: 1-2 = 1 column (normal), 3-4 = 2 columns, 5 or more = full row.
+	 * Not set = 1.
+	 */
+	private int lescoCustomSpan(GridField field) {
+		org.compiere.model.MUserDefField ud = lescoCustomField(field);
+		if (ud == null || ud.getColumnSpan() <= 0)
+			return 1;
+		int cs = ud.getColumnSpan();
+		int span = cs <= 2 ? 1 : cs <= 4 ? 2 : lescoSectionColumns;
+		return Math.min(span, lescoSectionColumns);
+	}
+
+	/*
+	 * LESCO UI 3 "Window UI Customization": extra LESCO columns of the Window Customization tables (script
+	 * new_ui\01_ui_custom_ad_apply.sql), read only here, only for the Consolidated View of LESCO_CV_UI_WINDOWS windows.
+	 *   Tab Customization:   LESCO_UI_Columns (1-4), LESCO_UI_Collapsible, LESCO_UI_StartCollapsed,
+	 *                        LESCO_UI_LabelPosition (L/T), LESCO_UI_SectionColor
+	 *   Field Customization: LESCO_UI_ButtonColor (N/B/G/O/R), LESCO_UI_ButtonWidth, LESCO_UI_InputWidth,
+	 *                        LESCO_UI_SpaceBefore, LESCO_UI_GroupTitle
+	 * Empty = today's LESCO look. A DB without these columns simply gives empty values.
+	 */
+
+	/** LESCO UI 3: settings of the section being built (set at the start of enterConsolidated3ColLayout) */
+	private int lescoSectionColumns = 3;
+	private boolean lescoSectionLabelTop = false;
+	private String lescoSectionColor = null;
+	/** LESCO UI 3: default colour of section border / title */
+	private static final String LESCO_CV_TITLE_COLOR = "#1f3b63";
+
+	/** LESCO UI 3: value of a column of a customization row, null if no row or no such column */
+	private static Object lescoUDValue(PO po, String column) {
+		if (po == null || po.get_ColumnIndex(column) < 0)
+			return null;
+		return po.get_Value(column);
+	}
+
+	/** LESCO UI 3: integer value, 0 if empty */
+	private static int lescoUDInt(PO po, String column) {
+		Object o = lescoUDValue(po, column);
+		if (o instanceof Number)
+			return ((Number) o).intValue();
+		if (o instanceof String) {
+			try {
+				return Integer.parseInt(((String) o).trim());
+			} catch (NumberFormatException e) {
+				return 0;
+			}
+		}
+		return 0;
+	}
+
+	/** LESCO UI 3: text value (Yes-No as "Y"/"N"), null if empty */
+	private static String lescoUDString(PO po, String column) {
+		Object o = lescoUDValue(po, column);
+		if (o == null)
+			return null;
+		if (o instanceof Boolean)
+			return ((Boolean) o).booleanValue() ? "Y" : "N";
+		String s = o.toString().trim();
+		return s.isEmpty() ? null : s;
+	}
+
+	/** LESCO UI 3: a colour typed by the user, accepted only as #hex or a colour name (nothing else gets into the CSS) */
+	private static String lescoCssColor(String color) {
+		if (color == null)
+			return null;
+		return color.matches("#[0-9A-Fa-f]{3,8}|[A-Za-z]{3,20}") ? color : null;
+	}
+
+	/** LESCO UI 3: inline style of a coloured button (list LESCO UI Button Colour), "" for Normal / empty */
+	private static String lescoButtonColorStyle(String code) {
+		String color = "B".equals(code) ? "#2a6fdb" : "G".equals(code) ? "#2e8b57" : "O".equals(code) ? "#e67e22"
+				: "R".equals(code) ? "#c0392b" : null;
+		if (color == null)
+			return "";
+		return " background: " + color + " !important; color: #fff !important; border-color: " + color + " !important;";
+	}
+
+	/** LESCO UI 3: small sub-title row (Field Customization Group Title) */
+	private Div lescoGroupTitle(String text) {
+		Div title = new Div();
+		title.setSclass("lesco-cv-group-title");
+		String color = lescoSectionColor != null ? lescoSectionColor : LESCO_CV_TITLE_COLOR;
+		title.setStyle("grid-column: 1 / -1; font-weight: 600; font-size: 12px; color: " + color
+				+ "; margin: 6px 0 2px 0;");
+		org.zkoss.zul.Label label = new org.zkoss.zul.Label(text);
+		// the theme colours every z-label itself, so the colour must be on the label
+		label.setStyle("color: " + color + "; font-weight: 600; font-size: 12px;");
+		title.appendChild(label);
+		return title;
+	}
+
+	/** LESCO UI 3: appends n empty cells (Empty Cells Before); the first starts a new row if asked */
+	private static void lescoAddSpacers(Div container, int n, boolean firstStartsRow) {
+		for (int i = 0; i < Math.min(n, 12); i++) {
+			Div spacer = new Div();
+			spacer.setSclass("lesco-cv-spacer");
+			spacer.setStyle("min-height: 1px;" + (i == 0 && firstStartsRow ? " grid-column-start: 1;" : ""));
+			container.appendChild(spacer);
+		}
+	}
+
+	/**
+	 * LESCO UI 3: Group Title and Empty Cells Before of a non-button field, appended before the field box.
+	 * @return true if the empty cells already started the new row the field asked for
+	 */
+	private boolean lescoAddBeforeField(GridField field, Div container) {
+		org.compiere.model.MUserDefField ud = lescoCustomField(field);
+		if (ud == null)
+			return false;
+		String groupTitle = lescoUDString(ud, "LESCO_UI_GroupTitle");
+		if (groupTitle != null)
+			container.appendChild(lescoGroupTitle(groupTitle));
+		int spaces = lescoUDInt(ud, "LESCO_UI_SpaceBefore");
+		boolean newRow = Boolean.FALSE.equals(lescoCustomSameLine(field));
+		lescoAddSpacers(container, spaces, newRow);
+		return spaces > 0 && newRow;
+	}
+
+	/**
+	 * LESCO: places a field box of the Consolidated View grid by its Window Customization: Same Line = No -> starts in
+	 * column 1 of a new row (CSS grid places an item that must start in column 1 on the next row when the current row
+	 * already has items); span = width in columns. Nothing set = automatic placement.
+	 */
+	private void applyLescoCustomLayout(GridField field, Div wrapper, int span) {
+		applyLescoCustomLayout(field, wrapper, span, false);
+	}
+
+	/** LESCO: as above; newRowDone = the empty cells before the field already started the new row */
+	private void applyLescoCustomLayout(GridField field, Div wrapper, int span, boolean newRowDone) {
+		boolean newRow = !newRowDone && Boolean.FALSE.equals(lescoCustomSameLine(field));
+		if (!newRow && span <= 1)
+			return;
+		String gridColumn = newRow ? "grid-column: 1 / span " + span + ";" : "grid-column: span " + span + ";";
+		String style = wrapper.getStyle();
+		wrapper.setStyle((style != null ? style + " " : "") + gridColumn);
+	}
+
 	/** 2026-07-06
 	 * Ahmad Raza: Renders one field (label + input, checkbox, or button) into a target container
 	 * for Consolidated View. Dispatches on field type:
@@ -2711,30 +2936,94 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			// the label's parent is always the "form-label" Div; rebuild it side-by-side with input
 			Component labelDiv = editor.getLabel().getParent();
 			if (labelDiv == null || labelDiv.getParent() == null) return;
+			boolean newRowDone = lescoAddBeforeField(field, container);
 			Div wrapper = new Div();
 			wrapper.setSclass("consolidated-field-wrap");
-			wrapper.setStyle("display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; margin-bottom: 4px;");
+			// LESCO UI 3 Label Position = Top: label above the box
+			if (lescoSectionLabelTop)
+				wrapper.setStyle("display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; "
+						+ "width: 100%; margin-bottom: 4px; padding-right: 8px; box-sizing: border-box;");
+			else
+				wrapper.setStyle("display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; margin-bottom: 4px;");
+			// LESCO_CV_UI_WINDOWS header tab: labels left-aligned, so all labels of a column start at one line
+			String labelAlign = isLescoButtonRowWindow() && (gridTab.getTabLevel() == 0 || lescoSectionLabelTop)
+					? "left" : "right";
 			units.add(captureAndMoveUnit(labelDiv,
-					"flex: 0 0 130px; max-width: 130px; text-align: right; "
+					(lescoSectionLabelTop ? "flex: 0 0 auto; max-width: none; " : "flex: 0 0 130px; max-width: 130px; ")
+							+ "text-align: " + labelAlign + "; "
 							+ "white-space: normal; overflow: visible; word-break: break-word;"));
-			units.add(captureAndMoveUnit(comp, "flex: 1 1 auto; min-width: 0; max-width: 160px;"));
+			int span = lescoCustomSpan(field);
+			int inputWidth = lescoUDInt(lescoCustomField(field), "LESCO_UI_InputWidth");
+			if (inputWidth > 0) {
+				// LESCO UI 3 Input Width (px): fixed width, never wider than the field box
+				units.add(captureAndMoveUnit(comp, "flex: 0 0 auto; min-width: 0; width: " + Math.max(inputWidth, 20)
+						+ "px; max-width: 100%;"));
+				if (comp instanceof HtmlBasedComponent) {
+					((HtmlBasedComponent) comp).setHflex(null);
+					((HtmlBasedComponent) comp).setWidth(null);
+				}
+			} else
+				// a field made wider by the Window Customization (or with the label on top) gets a wider input too
+				units.add(captureAndMoveUnit(comp, "flex: 1 1 auto; min-width: 0; max-width: "
+						+ (span > 1 || lescoSectionLabelTop ? "none" : "160px") + ";"));
 			wrapper.appendChild(labelDiv);
 			wrapper.appendChild(comp);
+			applyLescoCustomLayout(field, wrapper, span, newRowDone);
 			container.appendChild(wrapper);
 			currentButtonRowRef[0] = null;
 		} else if (field.getDisplayType() == DisplayType.Button) {
-			if (currentButtonRowRef[0] == null || !field.isSameLine()) {
+			// LESCO: in the windows of LESCO_CV_UI_WINDOWS consecutive buttons share one full-width block of
+			// LESCO_BUTTON_ROW_PER_LINE equal buttons per line, whatever AD_Field.IsSameLine says (the AD is shared
+			// with Compiere and stays unchanged)
+			boolean buttonFlow = isLescoButtonRowWindow();
+			// Window Customization "Same Line = No" on a button: it starts a new button block (new row)
+			boolean customNewRow = buttonFlow && Boolean.FALSE.equals(lescoCustomSameLine(field));
+			// LESCO UI 3 Group Title on a button: sub-title, then a new button block (button group)
+			org.compiere.model.MUserDefField udButton = buttonFlow ? lescoCustomField(field) : null;
+			String buttonGroupTitle = lescoUDString(udButton, "LESCO_UI_GroupTitle");
+			if (buttonGroupTitle != null) {
+				container.appendChild(lescoGroupTitle(buttonGroupTitle));
+				customNewRow = true;
+			}
+			if (currentButtonRowRef[0] == null || (!field.isSameLine() && !buttonFlow) || customNewRow) {
 				currentButtonRowRef[0] = new Div();
 				currentButtonRowRef[0].setSclass("consolidated-button-row");
-				currentButtonRowRef[0].setStyle("display: flex; gap: 8px; grid-column: 1 / -1; width: 100%; "
-						+ "box-sizing: border-box; margin-top: 2px;");
+				if (buttonFlow)
+					// auto-fill = only as many buttons per line as fit, the rest wraps (never past the box border);
+					// at most 6 per line
+					currentButtonRowRef[0].setStyle("display: grid; grid-template-columns: repeat(auto-fill, "
+							+ LESCO_BUTTON_ROW_WIDTH + "); gap: 6px 8px; grid-column: 1 / -1; min-width: 0; "
+							+ "max-width: calc(" + LESCO_BUTTON_ROW_PER_LINE + " * " + LESCO_BUTTON_ROW_WIDTH + " + "
+							+ (LESCO_BUTTON_ROW_PER_LINE - 1) + " * 8px); "
+							+ "box-sizing: border-box; margin: 4px 0 12px 0;");
+				else
+					currentButtonRowRef[0].setStyle("display: flex; gap: 8px; grid-column: 1 / -1; width: 100%; "
+							+ "box-sizing: border-box; margin-top: 2px;");
 				container.appendChild(currentButtonRowRef[0]);
 			}
 			String buttonLabel = comp instanceof org.zkoss.zul.Button
 					? ((org.zkoss.zul.Button) comp).getLabel() : null;
-			String buttonWidthPct = (buttonLabel != null && buttonLabel.length() <= 15) ? "12%" : "25%";
+			String buttonWidthPct = buttonFlow ? LESCO_BUTTON_ROW_WIDTH
+					: (buttonLabel != null && buttonLabel.length() <= 15) ? "12%" : "25%";
+			// LESCO UI 3: Empty Cells Before (in the button block), Button Width (px; wider = more cells), Button Colour
+			String buttonExtra = "";
+			if (udButton != null) {
+				lescoAddSpacers(currentButtonRowRef[0], lescoUDInt(udButton, "LESCO_UI_SpaceBefore"), false);
+				int buttonWidth = lescoUDInt(udButton, "LESCO_UI_ButtonWidth");
+				if (buttonWidth > 0) {
+					int cellWidth = Integer.parseInt(LESCO_BUTTON_ROW_WIDTH.replace("px", ""));
+					buttonWidth = Math.max(40, Math.min(buttonWidth,
+							LESCO_BUTTON_ROW_PER_LINE * cellWidth + (LESCO_BUTTON_ROW_PER_LINE - 1) * 8));
+					int cells = (buttonWidth + 8 + cellWidth + 7) / (cellWidth + 8);
+					buttonWidthPct = buttonWidth + "px";
+					if (cells > 1)
+						buttonExtra += " grid-column: span " + cells + ";";
+				}
+				buttonExtra += lescoButtonColorStyle(lescoUDString(udButton, "LESCO_UI_ButtonColor"));
+			}
 			Object[] buttonUnit = captureAndMoveUnit(comp,
-					"flex: 0 0 " + buttonWidthPct + "; min-width: 0; width: " + buttonWidthPct + ";");
+					"flex: 0 0 " + buttonWidthPct + "; min-width: 0; width: " + buttonWidthPct + ";"
+							+ (buttonFlow ? " max-width: 100%;" : "") + buttonExtra);
 			units.add(buttonUnit);
 			// Clear hflex/width so flex sizing overrides ZK's client-side stretch
 			if (comp instanceof HtmlBasedComponent) {
@@ -2749,14 +3038,19 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				comp.setAttribute("consolidated.checkbox.original.label", cb.getLabel());
 				cb.setLabel("");
 			}
+			boolean newRowDone = lescoAddBeforeField(field, container);
 			Div labelDiv = new Div();
-			labelDiv.setStyle("flex: 0 0 130px; max-width: 130px; text-align: right; "
+			// LESCO UI 3 Label Position = Top: label above the checkbox
+			labelDiv.setStyle((lescoSectionLabelTop ? "flex: 0 0 auto; max-width: none; text-align: left; "
+					: "flex: 0 0 130px; max-width: 130px; text-align: right; ")
 					+ "white-space: normal; overflow: visible; word-break: break-word; "
 					+ "font-size: 11px;");
 			labelDiv.appendChild(new org.zkoss.zul.Label(field.getHeader() != null ? field.getHeader() : ""));
 			Div wrapper = new Div();
 			wrapper.setSclass("consolidated-field-wrap");
-			wrapper.setStyle("display: flex; align-items: center; gap: 0; min-width: 0; width: 100%; margin-bottom: 4px;");
+			wrapper.setStyle(lescoSectionLabelTop
+					? "display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; width: 100%; margin-bottom: 4px;"
+					: "display: flex; align-items: center; gap: 0; min-width: 0; width: 100%; margin-bottom: 4px;");
 			units.add(captureAndMoveUnit(comp, "flex: 0 0 auto;"));
 			if (comp instanceof HtmlBasedComponent) {
 				((HtmlBasedComponent) comp).setHflex(null);
@@ -2764,11 +3058,14 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			}
 			wrapper.appendChild(labelDiv);
 			wrapper.appendChild(comp);
+			applyLescoCustomLayout(field, wrapper, lescoCustomSpan(field), newRowDone);
 			container.appendChild(wrapper);
 			currentButtonRowRef[0] = null;
 		} else {
-			// fieldOnly: no label, offset by label zone so input aligns with other inputs
-			units.add(captureAndMoveUnit(comp, "min-width: 0; max-width: 160px; margin-left: 136px;"));
+			lescoAddBeforeField(field, container);
+			// fieldOnly: no label, offset by label zone so input aligns with other inputs (none when labels are on top)
+			units.add(captureAndMoveUnit(comp, "min-width: 0; max-width: 160px; margin-left: "
+					+ (lescoSectionLabelTop ? "0" : "136px") + ";"));
 			container.appendChild(comp);
 			currentButtonRowRef[0] = null;
 		}
@@ -2812,6 +3109,77 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		grid.setSclass("consolidated-3col-grid");
 		grid.setStyle("display: grid; grid-template-columns: repeat(3, 1fr); "
 				+ "padding: 6px 10px; box-sizing: border-box; width: 100%;");
+		// LESCO_CV_UI_WINDOWS: the section is a bordered box, titled with the tab's first field group (e.g. "Customer
+		// Detail"); grid and title are new components, dropped on exit, so the Tab View stays unchanged
+		// LESCO UI 3: section settings of the Tab Customization (defaults = today's LESCO look)
+		lescoSectionColumns = 3;
+		lescoSectionLabelTop = false;
+		lescoSectionColor = null;
+		if (isLescoButtonRowWindow()) {
+			// Window Customization: the Name of the Tab Customization is the section title
+			org.compiere.model.MUserDefTab udTab = org.compiere.model.MUserDefTab.get(Env.getCtx(),
+					gridTab.getAD_Tab_ID(), gridTab.getAD_Window_ID());
+			int columns = lescoUDInt(udTab, "LESCO_UI_Columns");
+			if (columns >= 1 && columns <= 4)
+				lescoSectionColumns = columns;
+			lescoSectionLabelTop = "T".equals(lescoUDString(udTab, "LESCO_UI_LabelPosition"));
+			lescoSectionColor = lescoCssColor(lescoUDString(udTab, "LESCO_UI_SectionColor"));
+			boolean collapsible = "Y".equals(lescoUDString(udTab, "LESCO_UI_Collapsible"));
+			boolean startCollapsed = collapsible && "Y".equals(lescoUDString(udTab, "LESCO_UI_StartCollapsed"));
+			grid.setStyle("display: grid; grid-template-columns: repeat(" + lescoSectionColumns + ", 1fr); "
+					+ "padding: 6px 10px; " + LESCO_CV_SECTION_STYLE + "width: calc(100% - 24px); background: #fff;"
+					+ (lescoSectionColor != null ? " border-color: " + lescoSectionColor + ";" : ""));
+			String groupTitle = null;
+			if (udTab != null && !Util.isEmpty(udTab.getName(), true))
+				groupTitle = udTab.getName();
+			// LESCO UI 4: LESCO_CV_TAB_TITLE_WINDOWS -> the tab name is the section title (field groups become sub-titles)
+			if (groupTitle == null && isLescoTabTitleWindow())
+				groupTitle = gridTab.getName();
+			for (GridField f : gridTab.getFields()) {
+				if (groupTitle != null)
+					break;
+				if (f.isDisplayed() && !Util.isEmpty(f.getFieldGroup(), true)) {
+					groupTitle = f.getFieldGroup();
+					break;
+				}
+			}
+			// a collapsible section always needs a title to click on
+			if (groupTitle == null && collapsible)
+				groupTitle = gridTab.getName();
+			if (groupTitle != null) {
+				Div title = new Div();
+				title.setSclass("lesco-cv-section-title");
+				String color = lescoSectionColor != null ? lescoSectionColor : LESCO_CV_TITLE_COLOR;
+				title.setStyle("grid-column: 1 / -1; font-weight: 600; font-size: 13px; color: " + color + "; "
+						+ "border-bottom: 1px solid " + (lescoSectionColor != null ? lescoSectionColor : "#c9d4e2")
+						+ "; padding: 0 0 4px 0; margin-bottom: 6px;"
+						+ (collapsible ? " cursor: pointer; user-select: none;" : ""));
+				final org.zkoss.zul.Label titleLabel = new org.zkoss.zul.Label(
+						collapsible ? (startCollapsed ? "▸ " : "▾ ") + groupTitle : groupTitle);
+				// the theme colours every z-label itself, so the colour must be on the label (the Div colour is ignored)
+				titleLabel.setStyle("color: " + color + "; font-weight: 600; font-size: 13px;");
+				title.appendChild(titleLabel);
+				grid.appendChild(title);
+				if (collapsible) {
+					// LESCO UI 3 Collapsible Section: a click on the title hides / shows everything else of the section
+					// (CSS class, so the display logic of the fields keeps working underneath)
+					if (startCollapsed)
+						grid.setSclass("consolidated-3col-grid lesco-cv-collapsed");
+					final Div sectionGrid = grid;
+					final String titleText = groupTitle;
+					title.addEventListener(Events.ON_CLICK, new EventListener<Event>() {
+						@Override
+						public void onEvent(Event event) throws Exception {
+							boolean collapsed = sectionGrid.getSclass() != null
+									&& sectionGrid.getSclass().contains("lesco-cv-collapsed");
+							sectionGrid.setSclass(collapsed ? "consolidated-3col-grid"
+									: "consolidated-3col-grid lesco-cv-collapsed");
+							titleLabel.setValue((collapsed ? "▾ " : "▸ ") + titleText);
+						}
+					});
+				}
+			}
+		}
 
 		// Compact the field inputs (height/width) for this consolidated 3-column layout only;
 		// scoped by class so the normal Tab View field sizing is never affected.
@@ -2894,7 +3262,12 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				+ "border-left: 1px solid #e4e4e4 !important; } "
 				// Plain text inputs (no combobox button inside): overflow hidden to honour JS-set width
 				+ ".consolidated-compound-wrapper > *:not(:has(.z-combobox-btn)):not(:has(.z-combobox-button)):not(:has(button)) { "
-				+ "overflow: hidden !important; }");
+				+ "overflow: hidden !important; } "
+				// LESCO UI 3 Collapsible Section: collapsed = only the title row stays
+				+ ".consolidated-3col-grid.lesco-cv-collapsed > *:not(.lesco-cv-section-title) { "
+				+ "display: none !important; } "
+				+ ".consolidated-3col-grid.lesco-cv-collapsed > .lesco-cv-section-title { "
+				+ "border-bottom: none !important; margin-bottom: 0 !important; padding-bottom: 0 !important; }");
 		grid.appendChild(compactStyle);
 
 		List<Object[]> units = new ArrayList<Object[]>();
@@ -2920,6 +3293,9 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		// groupRendered tracks whether the group block has already been appended to grid.
 		boolean[] groupRendered = {groupedEditors.isEmpty()};
 
+		// LESCO UI 4: LESCO_CV_TAB_TITLE_WINDOWS -> a sub-title wherever the field group changes inside the section
+		boolean groupSubTitles = isLescoTabTitleWindow();
+		String lastFieldGroup = null;
 		try {
 			for (WEditor editor : new ArrayList<WEditor>(editors)) {
 				GridField field = editor.getGridField();
@@ -2928,6 +3304,15 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				Component comp = editor.getComponent();
 				if (comp == null || comp.getParent() == null)
 					continue;
+
+				if (groupSubTitles) {
+					String fieldGroup = field.getFieldGroup();
+					if (!Util.isEmpty(fieldGroup, true) && !fieldGroup.equals(lastFieldGroup)) {
+						grid.appendChild(lescoGroupTitle(fieldGroup));
+						currentButtonRowRef[0] = null;
+					}
+					lastFieldGroup = Util.isEmpty(fieldGroup, true) ? null : fieldGroup;
+				}
 
 				String fieldDesc = field.getDescription();
 				boolean isGrouped = fieldDesc != null && fieldDesc.contains(GROUP_TAG);

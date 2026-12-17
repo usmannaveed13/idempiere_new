@@ -903,7 +903,10 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 		// LESCO: windows above LESCO_CV_DEFAULT_MIN_WINDOW_ID open in Consolidated View (after the post-init event above)
 		if (!lescoDefaultViewScheduled) {
 			lescoDefaultViewScheduled = true;
-			if (isLescoDefaultWindow(adWindowId)) {
+			// LESCO UI 5: a window opened by "Open in New Browser Tab" also starts in Consolidated View
+			// LESCO UI 7: Window UI Customization "Default View" decides first, else the AD_Window_ID rule
+			boolean openNewTabRequest = takeLescoOpenConsolidatedRequest(adWindowId);
+			if (openNewTabRequest || isLescoDefaultConsolidatedView(adWindowId)) {
 				// keep the window invisible until the switch, so the Tab View is not shown for a moment first
 				setLescoHiddenUntilConsolidated(true);
 				getComponent().addEventListener(ON_LESCO_DEFAULT_CONSOLIDATED, e -> applyLescoDefaultConsolidatedView());
@@ -914,6 +917,79 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 
 	/** LESCO: echo event that switches a newly opened window to Consolidated View */
 	private static final String ON_LESCO_DEFAULT_CONSOLIDATED = "onLescoDefaultConsolidated";
+
+	/** LESCO UI 5: desktop attribute set by AdempiereWebUI for a URL with LescoCV=Y; value = AD_Window_ID to open in
+	 *  Consolidated View */
+	public static final String LESCO_OPEN_CONSOLIDATED_ATTR = "lesco.open.consolidated.window";
+
+	/** LESCO UI 5: true (once) if this browser tab was opened to show this window in Consolidated View */
+	private static boolean takeLescoOpenConsolidatedRequest(int adWindowId) {
+		if (Executions.getCurrent() == null || Executions.getCurrent().getDesktop() == null)
+			return false;
+		org.zkoss.zk.ui.Desktop desktop = Executions.getCurrent().getDesktop();
+		Object requested = desktop.getAttribute(LESCO_OPEN_CONSOLIDATED_ATTR);
+		if (requested instanceof Integer && ((Integer) requested).intValue() == adWindowId) {
+			desktop.removeAttribute(LESCO_OPEN_CONSOLIDATED_ATTR);
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * LESCO UI 7: true if the window opens in Consolidated View. Window UI Customization "Default View" of the row
+	 * matching the login (window + role / user): C = Consolidated View, T = Tab View; empty or no row = the old rule
+	 * {@link #isLescoDefaultWindow(int)} (AD_Window_ID &gt; AD_SysConfig LESCO_CV_DEFAULT_MIN_WINDOW_ID, 53787).
+	 * Only the opening view; the start-confirmation rule of button processes still uses isLescoDefaultWindow.
+	 */
+	public static boolean isLescoDefaultConsolidatedView(int adWindowId) {
+		String defaultView = ADTabpanel.lescoWindowSetting(adWindowId, "LESCO_UI_DefaultView");
+		if ("C".equals(defaultView))
+			return true;
+		if ("T".equals(defaultView))
+			return false;
+		return isLescoDefaultWindow(adWindowId);
+	}
+
+	/** LESCO UI 5: true if Window UI Customization "Open in New Browser Tab" = Yes for this window and login */
+	public boolean isLescoOpenInNewTab() {
+		return "Y".equals(ADTabpanel.lescoWindowSetting(adWindowId, "LESCO_UI_OpenNewTab"));
+	}
+
+	/**
+	 * LESCO UI 5: opens the current record of the header tab in a new browser tab, in Consolidated View
+	 * (URL index.zul?Action=Zoom&amp;AD_Window_ID=..&amp;TableName=..&amp;Record_ID=..&amp;LescoCV=Y; the new tab uses the
+	 * same login). The record must be saved: the new tab reads it from the database.
+	 */
+	public void onLescoOpenInNewTab() {
+		GridTab header = gridWindow != null && gridWindow.getTabCount() > 0 ? gridWindow.getTab(0) : null;
+		if (header == null)
+			return;
+		if (header.isNew() || adTabbox.needSave(true, false)) {
+			Dialog.warn(curWindowNo, "Save the record first, then open it in a new browser tab.");
+			return;
+		}
+		String recordParam = null;
+		int recordId = header.getRecord_ID();
+		if (recordId > 0) {
+			recordParam = "&Record_ID=" + recordId;
+		} else {
+			Object uu = header.getValue(header.getTableName() + "_UU");
+			if (uu != null && !Util.isEmpty(uu.toString(), true))
+				recordParam = "&Record_UU=" + uu.toString().trim();
+		}
+		if (recordParam == null) {
+			Dialog.warn(curWindowNo, "Select a saved record first, then open it in a new browser tab.");
+			return;
+		}
+		// path only (e.g. /index.zul), no host: the new tab keeps the host of the current tab (localhost or
+		// 127.0.0.1 ...), so the browser sends the same session cookie and no new login is asked.
+		// (AEnv.getApplicationUrl() may hold another host -> login screen). sendRedirect itself adds the context
+		// path (/webui) in front of a path starting with "/".
+		String url = Executions.getCurrent().getDesktop().getRequestPath()
+				+ "?Action=Zoom&AD_Window_ID=" + adWindowId + "&TableName=" + header.getTableName() + recordParam
+				+ "&LescoCV=Y";
+		Executions.getCurrent().sendRedirect(url, "_blank");
+	}
 	/** LESCO: AD_SysConfig key; windows with AD_Window_ID greater than this open in Consolidated View and start button
 	 *  processes without parameters without the "Do you want to start the Process?" confirmation */
 	public static final String LESCO_CV_DEFAULT_MIN_WINDOW_ID = "LESCO_CV_DEFAULT_MIN_WINDOW_ID";

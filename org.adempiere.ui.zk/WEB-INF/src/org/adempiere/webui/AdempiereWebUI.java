@@ -426,6 +426,35 @@ public class AdempiereWebUI extends Window implements EventListener<Event>, IWeb
     		} else {
     			table = MTable.get(Env.getCtx(), tableID);
     		}
+    		// LESCO UI 5: "Open in New Browser Tab" link: AD_Window_ID = open exactly this window on the record,
+    		// LescoCV=Y = start it in Consolidated View (see AbstractADWindowContent.onLescoOpenInNewTab)
+    		int windowID = getPrmInt("AD_Window_ID");
+    		if (table != null && windowID > 0) {
+    			String recordUU = getPrmString("Record_UU");
+    			int recordID = getPrmInt("Record_ID");
+    			String[] keyColumns = table.getKeyColumns();
+    			org.compiere.model.MQuery query = new org.compiere.model.MQuery(table.getTableName());
+    			if (!Util.isEmpty(recordUU))
+    				query.addRestriction(table.getTableName() + "_UU", org.compiere.model.MQuery.EQUAL, recordUU);
+    			else if (keyColumns != null && keyColumns.length == 1 && recordID > 0)
+    				query.addRestriction(keyColumns[0], org.compiere.model.MQuery.EQUAL, recordID);
+    			else
+    				query = null;
+    			if (query != null) {
+    				query.setRecordCount(1);
+    				if ("Y".equals(getPrmString("LescoCV"))) {
+    					Executions.getCurrent().getDesktop().setAttribute(
+    							org.adempiere.webui.adwindow.AbstractADWindowContent.LESCO_OPEN_CONSOLIDATED_ATTR,
+    							Integer.valueOf(windowID));
+    					// only the window content in this browser tab (no header, no side menu)
+    					if (SessionManager.getAppDesktop() instanceof org.adempiere.webui.desktop.DefaultDesktop)
+    						((org.adempiere.webui.desktop.DefaultDesktop) SessionManager.getAppDesktop()).lescoShowContentOnly();
+    				}
+    				AEnv.zoom(windowID, query);
+    				m_URLParameters = null;
+    				return;
+    			}
+    		}
     		if (table != null) {
         		String recordUU = getPrmString("Record_UU");
         		if (!Util.isEmpty(recordUU)) {
