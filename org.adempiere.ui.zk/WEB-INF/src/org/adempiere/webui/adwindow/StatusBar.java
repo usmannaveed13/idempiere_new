@@ -92,6 +92,15 @@ public class StatusBar extends Panel implements EventListener<Event>
 	/**
 	 * Default constructor
 	 */
+	/** LESCO UI 14: true = normal (non-error) messages also show as a short popup (status line hidden in the new-tab view) */
+	private boolean lescoAlwaysPopup = false;
+
+	/** LESCO UI 14: see {@link #lescoAlwaysPopup} */
+	public void setLescoAlwaysPopup(boolean alwaysPopup)
+	{
+		lescoAlwaysPopup = alwaysPopup;
+	}
+
 	public StatusBar()
 	{
         super();
@@ -197,7 +206,8 @@ public class StatusBar extends Panel implements EventListener<Event>
     	int duration = MSysConfig.getIntValue(MSysConfig.ZK_ERROR_MSG_LIFETIME_MILLISECONDS, 3500, Env.getAD_Client_ID(Env.getCtx()));
     	if (error) {
     		Notification.show(buildNotificationText(m_statusText), "error", findTabpanel(this), "top_left", duration, true);
-    	} else if (ClientInfo.maxWidth(ClientInfo.SMALL_WIDTH)) {
+    	} else if (lescoAlwaysPopup || ClientInfo.maxWidth(ClientInfo.SMALL_WIDTH)) {
+    		// LESCO UI 14: in the new-tab view the status line is hidden, so normal messages pop up as well
     		Notification.show(buildNotificationText(m_statusText), "info", findTabpanel(this), "top_left", 2000, true);
     	}
     	

@@ -252,6 +252,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 			int tabCount = getTabcount();
 
 			consolidatedLayout = new org.zkoss.zul.Vlayout();
+			lescoFillGridTab = null; // LESCO UI 13: set again below if a table section fills the window height
 			ZKUpdateUtil.setHflex(consolidatedLayout, "1");
 			ZKUpdateUtil.setVflex(consolidatedLayout, "1");
 			consolidatedLayout.setSpacing("0");
@@ -509,6 +510,15 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 							customTablePlaceholder.setSclass(widthSclass);
 						// LESCO UI 10 Jump Bar: this box is the scroll target of the table section's link
 						customTablePlaceholder.setAttribute(LESCO_JUMP_TAB, customTableGridTab);
+						// LESCO UI 13 Fill Window Height: the first table section set so becomes the fill box (full
+						// width; its height is set in the browser by LESCO_FILL_SCRIPT, the table scrolls inside it)
+						if (lescoFillGridTab == null && ADTabpanel.isLescoFillHeightTab(customTableGridTab)) {
+							lescoFillGridTab = customTableGridTab;
+							customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
+									+ "padding: 8px 10px; display: flex; flex-direction: column; overflow: hidden; "
+									+ "height: 300px; background: " + ADTabpanel.lescoSectionBackground(customTableGridTab) + ";");
+							customTablePlaceholder.setSclass("lesco-cv-fillbox");
+						}
 					}
 					consolidatedLayout.appendChild(customTablePlaceholder);
 					// Register for batch build — fired in a single echo event after the loop
@@ -598,6 +608,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 			if (headerTabParam != null && headerTabParam.getGridTab() != null
 					&& ADTabpanel.isLescoJumpBarWindow(headerTabParam.getGridTab().getAD_Window_ID()))
 				addLescoJumpBar(headerTabParam);
+
+			// LESCO UI 13: Fill Window Height -> the browser sizes the fill box now and on every resize
+			if (lescoFillGridTab != null)
+				org.zkoss.zk.ui.util.Clients.evalJavaScript(LESCO_FILL_SCRIPT
+						+ "window.lescoCvFillWatch('" + consolidatedLayout.getUuid() + "');");
 
 			// 2026-07-06
 			// Ahmad Raza: One echo event processes all pending Multi Row table builds together.
@@ -866,9 +881,21 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		wrapper.setStyle("max-width: 100%; overflow-x: auto; margin: 8px 16px;");
 		// LESCO UI 11 Max Height: a longer table scrolls inside this wrapper (same box as the side scroll, so the
 		// header row below can stay on top); 0 = no limit = old behaviour
-		final int maxHeight = ADTabpanel.lescoSectionMaxHeight(gridTab);
-		if (maxHeight > 0)
+		// LESCO UI 13 Fill Window Height: the wrapper takes all the height of the fill box and scrolls (wins over Max Height)
+		final boolean fill = gridTab != null && gridTab == lescoFillGridTab;
+		final int maxHeight = fill ? 0 : ADTabpanel.lescoSectionMaxHeight(gridTab);
+		if (fill)
+			wrapper.setStyle("max-width: 100%; overflow: auto; margin: 0 6px; flex: 1 1 auto; min-height: 0;");
+		else if (maxHeight > 0)
 			wrapper.setStyle("max-width: 100%; overflow: auto; margin: 8px 16px; max-height: " + maxHeight + "px;");
+		// the header row stays on top while the rows scroll inside the wrapper
+		final boolean stickyHeader = fill || maxHeight > 0;
+		// LESCO UI 13: a scrolling table keeps its scroll position when it is rebuilt after a tick in a checkbox
+		// (the box around it remembers the position; a rebuild for new data, marked data-lesco-reset, starts at the top)
+		if (stickyHeader)
+			wrapper.setWidgetListener("onBind", "var n=this.$n();if(!n)return;var p=n.parentNode;if(!p)return;"
+					+ "if(n.getAttribute('data-lesco-reset'))p.lescoTop=0;else if(p.lescoTop)n.scrollTop=p.lescoTop;"
+					+ "n.addEventListener('scroll',function(){if(n.parentNode)n.parentNode.lescoTop=n.scrollTop;});");
 
 		Table table = new Table();
 		table.setSclass("consolidated-custom-table");
@@ -893,7 +920,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					+ "width: " + widthPx + "px; min-width: " + widthPx + "px; box-sizing: border-box; "
 					// LESCO UI 11: with Max Height the header row stays on top while the rows scroll (sticky is
 					// positioned too, so the column resize handle inside keeps working)
-					+ (maxHeight > 0 ? "position: sticky; top: 0; z-index: 2; " : "position: relative; ")
+					+ (stickyHeader ? "position: sticky; top: 0; z-index: 2; " : "position: relative; ")
 					+ "user-select: none;");
 			String header = field.getHeader();
 			if (header != null) {
@@ -954,6 +981,34 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		wrapper.appendChild(table);
 		return wrapper;
 	}
+
+	/** LESCO UI 13: the table section that fills the window height in the current Consolidated View, null = none */
+	private GridTab lescoFillGridTab = null;
+
+	/**
+	 * LESCO UI 13 Fill Window Height (browser): lescoCvFill(layoutId) sets the height of the fill box
+	 * (.lesco-cv-fillbox) so that all sections together are exactly as tall as the Consolidated View (no page scroll):
+	 * box at 0 height, measure the lowest bottom edge of the shown sections, give the box what is left (at least 200px,
+	 * then the page scrolls as before). lescoCvFillWatch(layoutId) runs it now, on browser resize and whenever another
+	 * section changes size (collapse, display logic); it stops when the layout is gone (back to Tab View).
+	 */
+	private static final String LESCO_FILL_SCRIPT = "if(!window.lescoCvFill){"
+			+ "window.lescoCvFill=function(id){var L=document.getElementById(id);if(!L)return false;"
+			+ "var f=L.querySelector('.lesco-cv-fillbox');if(!f||f.offsetParent===null)return true;"
+			+ "f.style.height='0px';var base=f.offsetHeight;"
+			+ "var top=L.getBoundingClientRect().top+L.clientTop-L.scrollTop;var bottom=top;"
+			+ "L.querySelectorAll(':scope > .z-vlayout-inner > *').forEach(function(k){"
+			+ "if(k.offsetParent===null)return;var r=k.getBoundingClientRect();"
+			+ "var b=r.bottom+(parseFloat(getComputedStyle(k).marginBottom)||0);if(b>bottom)bottom=b;});"
+			+ "f.style.height=Math.max(200,base+L.clientHeight-(bottom-top)-2)+'px';return true;};"
+			+ "window.lescoCvFillWatch=function(id){var L=document.getElementById(id);if(!L||L.lescoFill)return;"
+			+ "L.lescoFill=true;var ro=null,t=null;"
+			+ "var run=function(){clearTimeout(t);t=setTimeout(function(){if(!window.lescoCvFill(id)){"
+			+ "window.removeEventListener('resize',run);if(ro)ro.disconnect();}},30);};"
+			+ "if(window.ResizeObserver){ro=new ResizeObserver(run);ro.observe(L);"
+			+ "L.querySelectorAll(':scope > .z-vlayout-inner > *').forEach(function(k){"
+			+ "if(!k.classList.contains('lesco-cv-fillbox'))ro.observe(k);});}"
+			+ "window.addEventListener('resize',run);run();setTimeout(run,500);};}";
 
 	/** LESCO UI 10: attribute of a table section box (multi-row placeholder) = its GridTab, for the Jump Bar link */
 	private static final String LESCO_JUMP_TAB = "lesco.jump.tab";
@@ -1226,7 +1281,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 						Thread.sleep(50);
 					}
 					placeholder.getChildren().clear();
-					placeholder.appendChild(buildConsolidatedCustomTable(gt));
+					org.zkoss.zk.ui.Component rebuilt = buildConsolidatedCustomTable(gt);
+					// LESCO UI 13: new data (header record changed) -> a scrolling table starts at the top again
+					if (rebuilt instanceof Div)
+						((Div) rebuilt).setClientAttribute("data-lesco-reset", "1");
+					placeholder.appendChild(rebuilt);
 				}
 			}
 		});

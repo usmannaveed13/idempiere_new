@@ -876,6 +876,8 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
         			{
 	        			if (editor instanceof WButtonEditor)
 	        			{
+	        				// LESCO UI 12: Window UI Customization Shortcut Key (Alt+Shift+key), Tab View and Consolidated View
+	        				lescoApplyShortcutKey((WButtonEditor) editor, field);
 	        				if (gridTab.getAD_Tab_ID() == MR_KEYPUNCH_BATCH_INFO_TAB_ID
 	        						&& "Filter".equals(field.getColumnName()))
 	        				{
@@ -2748,6 +2750,57 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 	 * the customization = automatic layout (3 fields per row), as before.
 	 */
 
+	/**
+	 * LESCO UI 12: browser key listener for the button shortcut keys, installed once per page. Alt+Shift+A..Z / 0..9
+	 * (e.code, so it does not depend on the keyboard language) presses the first button marked with that key
+	 * (data-lesco-key) that is shown (offsetParent: buttons of other open windows / tabs / collapsed sections are
+	 * hidden) and enabled, like a mouse click. Nothing while a modal dialog is open. Focus moves to the button first,
+	 * so a value typed in a box is sent before the button runs (as with the mouse). Capture phase + stopPropagation
+	 * only when a button was found, so the iDempiere Alt keys (e.g. Alt+F Find) are not triggered as well.
+	 */
+	private static final String LESCO_SHORTCUT_KEY_SCRIPT = "(function(){if(window.lescoShortcutKeys)return;"
+			+ "window.lescoShortcutKeys=true;"
+			+ "document.addEventListener('keydown',function(e){"
+			+ "if(!e.altKey||!e.shiftKey||e.ctrlKey||e.metaKey)return;"
+			+ "var m=/^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code||'');if(!m)return;"
+			+ "var k=m[1]||m[2];"
+			+ "var masks=document.querySelectorAll('.z-modal-mask');"
+			+ "for(var i=0;i<masks.length;i++){if(getComputedStyle(masks[i]).display!=='none')return;}"
+			+ "var list=document.querySelectorAll('[data-lesco-key=\"'+k+'\"]');"
+			+ "for(var j=0;j<list.length;j++){var b=list[j];"
+			+ "if(b.offsetParent===null||b.disabled||b.classList.contains('z-button-disabled'))continue;"
+			+ "e.preventDefault();e.stopPropagation();"
+			+ "if(e.repeat)return;"
+			+ "try{b.focus();}catch(x){}"
+			+ "setTimeout(function(){b.click();},50);return;}"
+			+ "},true);})();";
+
+	/**
+	 * LESCO UI 12: Field Customization "Shortcut Key" (LESCO_UI_ShortcutKey, script new_ui\09) of a button: marks the
+	 * button for the key listener and adds the key to its tooltip. Window Customization "Shortcut Keys" = No switches
+	 * all keys of the window off. Any window with a Window Customization row (not only LESCO look windows); read when
+	 * the tab is built, so a change applies when the window is opened again.
+	 */
+	private void lescoApplyShortcutKey(WButtonEditor editor, GridField field) {
+		if (editor == null || field == null || gridTab == null)
+			return;
+		int windowId = gridTab.getAD_Window_ID();
+		if ("N".equals(lescoWindowSetting(windowId, "LESCO_UI_ShortcutKeys")))
+			return;
+		String key = lescoUDString(org.compiere.model.MUserDefField.get(Env.getCtx(), field.getAD_Field_ID(),
+				gridTab.getAD_Tab_ID(), windowId), "LESCO_UI_ShortcutKey");
+		if (key == null)
+			return;
+		key = key.trim().toUpperCase();
+		if (!key.matches("[A-Z0-9]"))
+			return;
+		org.adempiere.webui.component.Button button = editor.getComponent();
+		button.setClientAttribute("data-lesco-key", key);
+		String tip = button.getTooltiptext();
+		button.setTooltiptext((Util.isEmpty(tip, true) ? "" : tip + " ") + "(Alt+Shift+" + key + ")");
+		org.zkoss.zk.ui.util.Clients.evalJavaScript(LESCO_SHORTCUT_KEY_SCRIPT);
+	}
+
 	/** LESCO: the Window Customization row of the field for the current user/role, or null (also for non-LESCO windows) */
 	private org.compiere.model.MUserDefField lescoCustomField(GridField field) {
 		if (!isLescoButtonRowWindow() || field == null)
@@ -2863,6 +2916,17 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		int height = lescoUDInt(org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
 				tab.getAD_Window_ID()), "LESCO_UI_MaxHeight");
 		return height >= 100 ? height : 0;
+	}
+
+	/**
+	 * LESCO UI 13: Tab Customization "Fill Window Height" (LESCO_UI_FillHeight, script new_ui\10) = Yes for this tab,
+	 * LESCO look windows only (used for table sections of the Consolidated View).
+	 */
+	public static boolean isLescoFillHeightTab(GridTab tab) {
+		if (tab == null || !isLescoUIWindow(tab.getAD_Window_ID()))
+			return false;
+		return "Y".equals(lescoUDString(org.compiere.model.MUserDefTab.get(Env.getCtx(), tab.getAD_Tab_ID(),
+				tab.getAD_Window_ID()), "LESCO_UI_FillHeight"));
 	}
 
 	/** LESCO UI 3: value of a column of a customization row, null if no row or no such column */

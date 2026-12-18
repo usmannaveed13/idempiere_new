@@ -906,6 +906,9 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 			// LESCO UI 5: a window opened by "Open in New Browser Tab" also starts in Consolidated View
 			// LESCO UI 7: Window UI Customization "Default View" decides first, else the AD_Window_ID rule
 			boolean openNewTabRequest = takeLescoOpenConsolidatedRequest(adWindowId);
+			// LESCO UI 14: the new-tab view shows only the content, also without the window's toolbar / status line
+			if (openNewTabRequest)
+				lescoHideWindowNorth();
 			if (openNewTabRequest || isLescoDefaultConsolidatedView(adWindowId)) {
 				// keep the window invisible until the switch, so the Tab View is not shown for a moment first
 				setLescoHiddenUntilConsolidated(true);
@@ -913,6 +916,26 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 				Events.echoEvent(new Event(ON_LESCO_DEFAULT_CONSOLIDATED, getComponent()));
 			}
 		}
+	}
+
+	/**
+	 * LESCO UI 14: "Open in New Browser Tab" view of any window: hide the window's top part (sclass adwindow-north =
+	 * toolbar with the view dropdown and the new-tab button, breadcrumb, status line). Error messages already pop up
+	 * over the window (StatusBar); normal messages now pop up too, so no message is lost.
+	 */
+	private void lescoHideWindowNorth() {
+		Component north = toolbar != null ? toolbar.getParent() : null;
+		while (north != null && !(north instanceof HtmlBasedComponent
+				&& ((HtmlBasedComponent) north).getSclass() != null
+				&& ((HtmlBasedComponent) north).getSclass().contains("adwindow-north")))
+			north = north.getParent();
+		if (north == null)
+			return;
+		((HtmlBasedComponent) north).setVisible(false);
+		if (statusBar != null)
+			statusBar.setLescoAlwaysPopup(true);
+		if (getComponent() != null)
+			Clients.resize(getComponent());
 	}
 
 	/** LESCO: echo event that switches a newly opened window to Consolidated View */
