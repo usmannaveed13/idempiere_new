@@ -5843,22 +5843,7 @@ private boolean prv_bln_prepareDataForAllowEdit(int p_int_doc_id)
 //				return false;
 //			}
 
-			try {
-				ResultSet rs = pbl_cls_DBChecks.pbl_stc_rst_executeQuery(str_query);
-				if(rs.next())
-				{
-					int_umrd_id = rs.getLong(1);
-
-				}
-				rs.getStatement().close(); // iDempiere: frees the pooled connection (Compiere left it to the GC)
-			} catch (Exception e1) {
-
-				System.out.println("Exception @ Submit DCO ()....");
-				e1.printStackTrace();
-			}
-
-
-
+			int_umrd_id = pbl_cls_DBChecks.pbl_stc_lng_getLongFromSelectQuery(str_query); // iDempiere: closes its statement (see there)
 
 			str_query = "INSERT INTO TBL_MRDETAIL ( "
 						+" UMRD_ID, "

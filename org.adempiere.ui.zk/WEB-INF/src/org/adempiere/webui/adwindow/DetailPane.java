@@ -649,6 +649,9 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 									}
 									// LESCO UI 19: an error in one table is logged and does not stop the other tables
 									try {
+										// LESCO UI 26: a table hidden by its tab display logic (MDI for a General batch) is not built
+										if (!lescoShowTableBox(placeholder, gt))
+											continue;
 										placeholder.appendChild(buildConsolidatedCustomTable(gt));
 									} catch (RuntimeException ex) {
 										lescoLog.log(java.util.logging.Level.SEVERE,
@@ -898,6 +901,16 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					+ "if(n.getAttribute('data-lesco-reset'))p.lescoTop=0;else if(p.lescoTop)n.scrollTop=p.lescoTop;"
 					+ "n.addEventListener('scroll',function(){if(n.parentNode)n.parentNode.lescoTop=n.scrollTop;});");
 
+		// LESCO UI 26: a big read-only table (e.g. MR View Details, 1654 rows x 27 columns) as one HTML block: one component
+		// instead of about 90,000 (a cell and a label for each value), same look
+		if (isLescoFastTable(gridTab, editableColumns)) {
+			org.zkoss.zul.Html html = new org.zkoss.zul.Html();
+			html.setContent(lescoFastTableHtml(gridTab, stickyHeader));
+			html.setWidgetListener("onBind", LESCO_FAST_TABLE_REST_SCRIPT);
+			wrapper.appendChild(html);
+			return wrapper;
+		}
+
 		Table table = new Table();
 		table.setSclass("consolidated-custom-table");
 		table.setStyle("border-collapse: collapse; width: auto; border: 1px solid #c8c8c8; "
@@ -981,6 +994,129 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 		wrapper.appendChild(table);
 		return wrapper;
+	}
+
+	/** LESCO UI 26: from this number of rows a table is drawn as one HTML block */
+	private static final int LESCO_FAST_TABLE_MIN_ROWS = 200;
+
+	/** LESCO UI 26: rows drawn at once; the other rows wait in a template element (the browser does not draw it) */
+	private static final int LESCO_FAST_TABLE_FIRST_ROWS = 100;
+
+	/** LESCO UI 26: browser: the window is shown with the first rows, then the other rows are added (all of them, one step) */
+	private static final String LESCO_FAST_TABLE_REST_SCRIPT = "var n=this.$n();if(!n)return;setTimeout(function(){"
+			+ "var t=n.querySelector('template.lesco-ft-rest'),b=n.querySelector('table.lesco-ft tbody');"
+			+ "if(t&&b){b.appendChild(t.content);t.parentNode.removeChild(t);}},250);";
+
+	/**
+	 * LESCO UI 26: big table of a LESCO_CV_FAST_TABLE_WINDOWS window without button column and without clickable tick boxes.
+	 * LESCO UI 27: a column of LESCO_CV_EDITABLE_COLUMNS counts only if a row of it can really be ticked (MR Keypunch: Overlook is
+	 * read-only in the General table).
+	 */
+	private boolean isLescoFastTable(GridTab gridTab, List<String> editableColumns) {
+		if (gridTab.getRowCount() < LESCO_FAST_TABLE_MIN_ROWS || !ADTabpanel.isLescoFastTableWindow(gridTab.getAD_Window_ID()))
+			return false;
+		for (GridField f : gridTab.getFields()) {
+			if (!f.isDisplayed() || !f.isDisplayedGrid() || f.isToolbarOnlyButton())
+				continue;
+			if (f.getDisplayType() == org.compiere.util.DisplayType.Button)
+				return false;
+			if (f.getDisplayType() == org.compiere.util.DisplayType.YesNo
+					&& editableColumns.contains((gridTab.getTableName() + "." + f.getColumnName()).toUpperCase())) {
+				for (int r = 0; r < gridTab.getRowCount(); r++) {
+					if (isConsolidatedEditableCell(editableColumns, gridTab, f, r))
+						return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * LESCO UI 26: the same table as buildConsolidatedCustomTable (columns, widths, colours, z-label / z-checkbox markup) as
+	 * HTML text. The cell styles are CSS classes here, so the page stays small. Every value is escaped.
+	 */
+	private String lescoFastTableHtml(GridTab gridTab, boolean stickyHeader) {
+		List<GridField> fields = new ArrayList<>();
+		for (GridField f : gridTab.getFields()) {
+			if (f.isDisplayed() && f.isDisplayedGrid() && !f.isToolbarOnlyButton())
+				fields.add(f);
+		}
+		int rowCount = gridTab.getRowCount();
+		StringBuilder sb = new StringBuilder(rowCount * fields.size() * 45 + 4000);
+		sb.append("<style>.lesco-ft tr.e{background:#fff;height:16px;}.lesco-ft tr.o{background:#f7f9fb;height:16px;}"
+				+ ".lesco-ft td.t{border:1px solid #e0e0e0;padding:0 8px;font-size:10px;white-space:nowrap;box-sizing:border-box;}"
+				+ ".lesco-ft td.y{border:1px solid #e0e0e0;padding:0 8px;text-align:center;box-sizing:border-box;}"
+				+ ".lesco-ft td.y .z-checkbox{transform:scale(0.2);vertical-align:middle;margin:2px 0;}</style>");
+		sb.append("<table class=\"consolidated-custom-table lesco-ft\" style=\"border-collapse: collapse; width: auto; "
+				+ "border: 1px solid #c8c8c8; border-radius: 3px; box-sizing: border-box;\"><tr>");
+		for (GridField field : fields) {
+			int widthPx = getConsolidatedCustomTableColumnWidth(field, gridTab);
+			sb.append("<td style=\"background: #eef3fa; border: 1px solid #c8c8c8; padding: 4px 8px; font-weight: 600; "
+					+ "font-size: 12px; text-align: center; white-space: nowrap; width: ").append(widthPx)
+					.append("px; min-width: ").append(widthPx).append("px; box-sizing: border-box; ")
+					.append(stickyHeader ? "position: sticky; top: 0; z-index: 2; " : "position: relative; ")
+					.append("user-select: none;\">");
+			if (field.getHeader() != null) {
+				String[] words = field.getHeader().trim().split("\\s+");
+				for (int w = 0; w < words.length; w++) {
+					if (w > 0)
+						sb.append("<br/>");
+					sb.append("<span class=\"z-label\">");
+					lescoAppendEscaped(sb, words[w]);
+					sb.append("</span>");
+				}
+			}
+			sb.append("</td>");
+		}
+		sb.append("</tr>");
+		int[] columns = new int[fields.size()];
+		boolean[] yesNo = new boolean[fields.size()];
+		for (int c = 0; c < columns.length; c++) {
+			columns[c] = gridTab.getTableModel().findColumn(fields.get(c).getColumnName());
+			yesNo[c] = fields.get(c).getDisplayType() == org.compiere.util.DisplayType.YesNo;
+		}
+		for (int r = 0; r < rowCount; r++) {
+			if (r == LESCO_FAST_TABLE_FIRST_ROWS)
+				sb.append("</table><template class=\"lesco-ft-rest\">");
+			sb.append(r % 2 == 0 ? "<tr class=\"e\">" : "<tr class=\"o\">");
+			for (int c = 0; c < columns.length; c++) {
+				Object value = columns[c] == -1 ? null : gridTab.getTableModel().getValueAt(r, columns[c]);
+				if (yesNo[c]) {
+					boolean checked = value instanceof Boolean ? (Boolean) value
+							: "Y".equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
+					// markup of a disabled ZK checkbox (default mold)
+					sb.append("<td class=\"y\"><span class=\"z-checkbox z-checkbox-default ")
+							.append(checked ? "z-checkbox-on" : "z-checkbox-off")
+							.append(" z-checkbox-disabled\"><input type=\"checkbox\" disabled=\"disabled\"")
+							.append(checked ? " checked=\"checked\"" : "")
+							.append("/><label class=\"z-checkbox-mold\"></label><label class=\"z-checkbox-content\"></label></span></td>");
+				} else if (value == null) {
+					sb.append("<td class=\"t\"></td>");
+				} else {
+					sb.append("<td class=\"t\"><span class=\"z-label\">");
+					lescoAppendEscaped(sb, String.valueOf(value));
+					sb.append("</span></td>");
+				}
+			}
+			sb.append("</tr>");
+		}
+		sb.append(rowCount > LESCO_FAST_TABLE_FIRST_ROWS ? "</template>" : "</table>");
+		return sb.toString();
+	}
+
+	/** LESCO UI 26: value as HTML text */
+	private static void lescoAppendEscaped(StringBuilder sb, String text) {
+		for (int i = 0; i < text.length(); i++) {
+			char ch = text.charAt(i);
+			switch (ch) {
+			case '<': sb.append("&lt;"); break;
+			case '>': sb.append("&gt;"); break;
+			case '&': sb.append("&amp;"); break;
+			case '"': sb.append("&quot;"); break;
+			case '\'': sb.append("&#39;"); break;
+			default: sb.append(ch);
+			}
+		}
 	}
 
 	/** LESCO UI 13: the table section that fills the window height in the current Consolidated View, null = none */
@@ -1081,6 +1217,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		for (Object[] entry : builds) {
 			Div placeholder = (Div) entry[0];
 			GridTab gt = (GridTab) entry[1];
+			if (!placeholder.isVisible())
+				continue; // LESCO UI 26: hidden by its display logic, has no table on purpose
 			boolean hadTable = !placeholder.getChildren().isEmpty();
 			info.append(gt.getName()).append(": server table=").append(hadTable ? "yes" : "NO")
 					.append(", attached=").append(placeholder.getPage() != null)
@@ -1379,13 +1517,26 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		}
 		if (toRebuild.isEmpty()) return;
 
-		consolidatedLayout.addEventListener("onRebuildConsolidatedTables", new EventListener<Event>() {
+		// LESCO UI 26: several refreshes in one go -> the tables are drawn once (only the newest listener stays; every
+		// call still sends its own event, so a lost event cannot block a later refresh)
+		if (lescoPendingRebuild != null)
+			consolidatedLayout.removeEventListener("onRebuildConsolidatedTables", lescoPendingRebuild);
+		lescoPendingRebuild = new EventListener<Event>() {
 			@Override
 			public void onEvent(Event event) throws Exception {
+				if (lescoPendingRebuild == this)
+					lescoPendingRebuild = null;
+				if (consolidatedLayout == null)
+					return;
 				consolidatedLayout.removeEventListener("onRebuildConsolidatedTables", this);
 				for (Object[] entry : toRebuild) {
 					Div placeholder = (Div) entry[0];
 					GridTab gt = (GridTab) entry[1];
+					// LESCO UI 26: the header record changed, so the display logic is checked again
+					if (!lescoShowTableBox(placeholder, gt)) {
+						placeholder.getChildren().clear();
+						continue;
+					}
 					for (int attempt = 0; attempt < 20 && gt.getRowCount() == 0
 							&& (!gt.isOpen()
 									|| (gt.getTableModel() != null && gt.getTableModel().isLoading()));
@@ -1400,8 +1551,24 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					placeholder.appendChild(rebuilt);
 				}
 			}
-		});
+		};
+		consolidatedLayout.addEventListener("onRebuildConsolidatedTables", lescoPendingRebuild);
 		Events.echoEvent("onRebuildConsolidatedTables", consolidatedLayout, null);
+	}
+
+	/** LESCO UI 26: the waiting refresh of the custom tables (null = none), see refreshConsolidatedMultiRowTables */
+	private EventListener<Event> lescoPendingRebuild = null;
+
+	/**
+	 * LESCO UI 26: shows or hides the box of a table section by the display logic of its tab, as Compiere does with the tab
+	 * (MR View Details: General or MDI table). Only in the windows of LESCO_CV_FAST_TABLE_WINDOWS, else always shown.
+	 * @return true = shown, the table must be built
+	 */
+	private static boolean lescoShowTableBox(Div placeholder, GridTab gt) {
+		boolean shown = !ADTabpanel.isLescoFastTableWindow(gt.getAD_Window_ID()) || gt.isDisplayed();
+		if (placeholder.isVisible() != shown)
+			placeholder.setVisible(shown);
+		return shown;
 	}
 
 	/**

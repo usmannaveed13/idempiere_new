@@ -1601,15 +1601,7 @@ public class DTCMStateManager extends SvrProcess {
                long int_umrd_id = 0L;
                str_query = "SELECT UMRD_ID.NEXTVAL FROM DUAL";
 
-               try {
-                  ResultSet rs = pbl_cls_DBChecks.pbl_stc_rst_executeQuery(str_query);
-                  if (rs.next()) {
-                     int_umrd_id = rs.getLong(1);
-                  }
-               } catch (Exception e1) {
-                  System.out.println("Exception @ Submit DCO ()....");
-                  e1.printStackTrace();
-               }
+               int_umrd_id = pbl_cls_DBChecks.pbl_stc_lng_getLongFromSelectQuery(str_query); // iDempiere: closes its statement (see there)
 
                str_query = "INSERT INTO TBL_MRDETAIL (  UMRD_ID,  UMRD_CUST_ID_REF,  UMRD_CONSUMERNO,  UMRD_TOTALNOOFSETS,  UMRD_UNITSTOBEBILLED,  UMRD_REMARKS,  UMRD_TRF_ID_REF,  UMRD_LOAD,  UMRD_CUSTOMERSTATUS,  UMRD_DOC_ID_REF,  UMRD_VERSION  )  VALUES( " + int_umrd_id + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_CUST_ID_REF") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_CONSUMERNO") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_TOTALNOOFSETS") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_UNITSTOBEBILLED") + " , " + "'" + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_REMARKS") + "' , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_TRF_ID_REF") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_LOAD") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_CUSTOMERSTATUS") + " , " + userDoc.pbl_str_getData("TBL_MRDETAIL", "UMRD_DOC_ID_REF") + " , " + int_doc_currentversion + " )";
                if (!this.prv_bln_addTransaction(userDoc, str_query)) {

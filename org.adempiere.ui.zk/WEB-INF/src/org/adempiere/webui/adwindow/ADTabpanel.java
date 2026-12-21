@@ -2734,6 +2734,17 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		return false;
 	}
 
+	/** LESCO UI 26: AD_SysConfig key, comma separated AD_Window_IDs ("*" = all) with the fast Consolidated View tables:
+	 *  a big read-only table is drawn as one HTML block, a table hidden by its tab display logic is not shown */
+	public static final String LESCO_CV_FAST_TABLE_WINDOWS = "LESCO_CV_FAST_TABLE_WINDOWS";
+	/** LESCO UI 26: default = MR View Details, UI 27: + MR Keypunch (more windows after the user approved it) */
+	private static final String LESCO_CV_FAST_TABLE_WINDOWS_DEFAULT = "1000211,1000210";
+
+	/** LESCO UI 26: true if this window is listed in AD_SysConfig {@link #LESCO_CV_FAST_TABLE_WINDOWS} */
+	public static boolean isLescoFastTableWindow(int AD_Window_ID) {
+		return isLescoWindowListed(LESCO_CV_FAST_TABLE_WINDOWS, LESCO_CV_FAST_TABLE_WINDOWS_DEFAULT, AD_Window_ID);
+	}
+
 	/** LESCO UI 4: true if this tab's window is listed in AD_SysConfig {@link #LESCO_CV_TAB_TITLE_WINDOWS} */
 	private boolean isLescoTabTitleWindow() {
 		return isLescoButtonRowWindow() && isLescoWindowListed(LESCO_CV_TAB_TITLE_WINDOWS,
