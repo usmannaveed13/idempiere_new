@@ -36,7 +36,8 @@ import com.lesco.process.util.cu.pbl_cls_DBChecks;
  * <li>SetTarifActivation (newactivation.CONNECTIONTYPE), Clear_SCC_ITCode (newactivation.TARIFF).</li>
  * <li>SetArea, SetBlock, RelationType: same methods as above.</li>
  * <li>AD_Column newapplication.OTHERCHARGES names "OtherCharges": this method does not exist in Compiere.jar (checked with javap), the
- * field is not displayed (AD_Field.IsDisplayed=N), so it is not ported.</li>
+ * field is not displayed (AD_Field.IsDisplayed=N). Here it is an empty method: iDempiere runs all callouts on New and logged
+ * "Method not found: OtherCharges" each time (the AD is not changed).</li>
  * <li>load, AppNo, Clear_SCC_ITCode_EVS: not used by an active AD_Column of these windows, not ported.</li>
  * </ul>
  */
@@ -230,6 +231,11 @@ public class NewApplicationCallout extends CalloutEngine {
 			return "";
 		if (value.toString().trim().length() < 15)
 			return "INVALID LENGTH of NIC Number....";
+		return "";
+	}
+
+	/** newapplication.OTHERCHARGES (field not displayed): no such method in Compiere, does nothing; only stops the error in the log on New */
+	public String OtherCharges(Properties ctx, int WindowNo, GridTab mTab, GridField mField, Object value) {
 		return "";
 	}
 

@@ -498,6 +498,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 					final GridTab customTableGridTab = tabPanel.getGridTab();
 					Div customTablePlaceholder = new Div();
+					// LESCO UI 19: marks the table box for the browser check (lescoCheckTablesInBrowser)
+					customTablePlaceholder.setClientAttribute(LESCO_TABLE_BOX_ATTR, "1");
 					// LESCO_CV_UI_WINDOWS: the table sits in a bordered box like the form sections (new component, dropped on exit)
 					if (ADTabpanel.isLescoUIWindow(customTableGridTab.getAD_Window_ID())) {
 						customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
@@ -512,7 +514,9 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 						customTablePlaceholder.setAttribute(LESCO_JUMP_TAB, customTableGridTab);
 						// LESCO UI 13 Fill Window Height: the first table section set so becomes the fill box (full
 						// width; its height is set in the browser by LESCO_FILL_SCRIPT, the table scrolls inside it)
-						if (lescoFillGridTab == null && ADTabpanel.isLescoFillHeightTab(customTableGridTab)) {
+						// (UI 24: only a table shown by its display logic, e.g. MR Keypunch / MR View Details: General or MDI)
+						if (lescoFillGridTab == null && ADTabpanel.isLescoFillHeightTab(customTableGridTab)
+								&& customTableGridTab.isDisplayed()) {
 							lescoFillGridTab = customTableGridTab;
 							customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
 									+ "padding: 8px 10px; display: flex; flex-direction: column; overflow: hidden; "
@@ -609,10 +613,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					&& ADTabpanel.isLescoJumpBarWindow(headerTabParam.getGridTab().getAD_Window_ID()))
 				addLescoJumpBar(headerTabParam);
 
-			// LESCO UI 13: Fill Window Height -> the browser sizes the fill box now and on every resize
-			if (lescoFillGridTab != null)
-				org.zkoss.zk.ui.util.Clients.evalJavaScript(LESCO_FILL_SCRIPT
-						+ "window.lescoCvFillWatch('" + consolidatedLayout.getUuid() + "');");
+			// LESCO UI 13: Fill Window Height -> the browser sizes the fill box on every resize.
+			// LESCO UI 19: started only after the tables are built (onBuildAllConsolidatedTables below); started here
+			// it ran before the table existed and on the first open (normal view) the table stayed empty until F5.
+			final GridTab lescoFillTabAtEntry = lescoFillGridTab;
+			final String lescoFillLayoutUuid = consolidatedLayout.getUuid();
 
 			// 2026-07-06
 			// Ahmad Raza: One echo event processes all pending Multi Row table builds together.
@@ -634,45 +639,41 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 									// (!isOpen()), or its background loader is still running.
 									// A genuinely empty result has isOpen()==true and
 									// isLoading()==false from the start, so this exits immediately.
-									for (int attempt = 0; attempt < 20 && gt.getRowCount() == 0
+									// LESCO UI 19: up to 3 s (was 1 s; no browser round trip before the build any more)
+									for (int attempt = 0; attempt < 60 && gt.getRowCount() == 0
 											&& (!gt.isOpen()
 													|| (gt.getTableModel() != null
 															&& gt.getTableModel().isLoading()));
 											attempt++) {
 										Thread.sleep(50);
 									}
-									placeholder.appendChild(buildConsolidatedCustomTable(gt));
+									// LESCO UI 19: an error in one table is logged and does not stop the other tables
+									try {
+										placeholder.appendChild(buildConsolidatedCustomTable(gt));
+									} catch (RuntimeException ex) {
+										lescoLog.log(java.util.logging.Level.SEVERE,
+												"LESCO UI 19 table build failed for " + gt.getName(), ex);
+									}
+									// LESCO UI 19: the fill box is drawn again in full with its table (what F5 did)
+									if (gt == lescoFillTabAtEntry)
+										placeholder.invalidate();
 								}
-								org.zkoss.zk.ui.util.Clients.evalJavaScript(
-										"(function(){"
-										+ "var tables=document.querySelectorAll('.consolidated-custom-table:not([data-resize-init])');"
-										+ "tables.forEach(function(table){"
-										+ "table.setAttribute('data-resize-init','1');"
-										+ "var headers=table.querySelectorAll('tr:first-child td');"
-										+ "headers.forEach(function(th,colIdx){"
-										+ "var handle=document.createElement('div');"
-										+ "handle.style.cssText='position:absolute;right:0;top:0;width:6px;height:100%;cursor:col-resize;z-index:2;';"
-										+ "th.appendChild(handle);"
-										+ "handle.addEventListener('mousedown',function(e){"
-										+ "e.preventDefault();"
-										+ "var startX=e.pageX,startW=th.offsetWidth;"
-										+ "function onMove(e){"
-										+ "var w=Math.max(30,startW+(e.pageX-startX));"
-										+ "table.querySelectorAll('tr').forEach(function(row){"
-										+ "var cells=row.querySelectorAll('td');"
-										+ "if(cells[colIdx]){cells[colIdx].style.width=w+'px';cells[colIdx].style.minWidth=w+'px';}"
-										+ "});"
-										+ "}"
-										+ "function onUp(){document.removeEventListener('mousemove',onMove);document.removeEventListener('mouseup',onUp);}"
-										+ "document.addEventListener('mousemove',onMove);"
-										+ "document.addEventListener('mouseup',onUp);"
-										+ "});"
-										+ "});"
-										+ "});"
-										+ "})();");
+								// LESCO UI 19: now size the fill box (after the table is in; an error in it cannot stop the page)
+								if (lescoFillTabAtEntry != null)
+									lescoStartFillHeight(lescoFillLayoutUuid);
+								org.zkoss.zk.ui.util.Clients.evalJavaScript(LESCO_RESIZE_HANDLES_SCRIPT);
+								// LESCO UI 19: the browser checks that every table box really shows its table
+								lescoCheckTablesInBrowser(lescoFillLayoutUuid);
 							}
 						});
-				Events.echoEvent("onBuildAllConsolidatedTables", consolidatedLayout, null);
+				// LESCO UI 19: a table box still empty in the browser (first open after login) -> drawn again
+				final org.zkoss.zul.Vlayout lescoLayoutAtEntry = consolidatedLayout;
+				lescoLayoutAtEntry.addEventListener(ON_LESCO_TABLES_MISSING,
+						ev -> lescoRepairTables(lescoLayoutAtEntry, pendingMultiRowBuilds, lescoFillTabAtEntry, ev.getData()));
+				// LESCO UI 19: built in this same request (posted event, low priority = after the tab activations), no
+				// browser round trip: the echo event (Events.echoEvent) was sometimes lost on the first open, the
+				// table was then never built ("build scheduled" in the log, no "build started"; F5 showed it)
+				Events.postEvent(-100, new Event("onBuildAllConsolidatedTables", consolidatedLayout, null));
 			}
 
 			tabbox.setVisible(false);
@@ -984,6 +985,117 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 
 	/** LESCO UI 13: the table section that fills the window height in the current Consolidated View, null = none */
 	private GridTab lescoFillGridTab = null;
+
+	/** LESCO UI 19: logger for the table box repair */
+	private static final org.compiere.util.CLogger lescoLog = org.compiere.util.CLogger.getCLogger(DetailPane.class);
+
+	/** LESCO UI 19: event sent by the browser when a table box of the Consolidated View is still empty */
+	private static final String ON_LESCO_TABLES_MISSING = "onLescoTablesMissing";
+
+	/** LESCO UI 19: client attribute that marks a table box (multi-row placeholder) for the browser check */
+	private static final String LESCO_TABLE_BOX_ATTR = "data-lesco-tblbox";
+
+	/** Column resize handles on the custom tables (drag the right edge of a header cell); runs once per table */
+	private static final String LESCO_RESIZE_HANDLES_SCRIPT = "(function(){"
+			+ "var tables=document.querySelectorAll('.consolidated-custom-table:not([data-resize-init])');"
+			+ "tables.forEach(function(table){"
+			+ "table.setAttribute('data-resize-init','1');"
+			+ "var headers=table.querySelectorAll('tr:first-child td');"
+			+ "headers.forEach(function(th,colIdx){"
+			+ "var handle=document.createElement('div');"
+			+ "handle.style.cssText='position:absolute;right:0;top:0;width:6px;height:100%;cursor:col-resize;z-index:2;';"
+			+ "th.appendChild(handle);"
+			+ "handle.addEventListener('mousedown',function(e){"
+			+ "e.preventDefault();"
+			+ "var startX=e.pageX,startW=th.offsetWidth;"
+			+ "function onMove(e){"
+			+ "var w=Math.max(30,startW+(e.pageX-startX));"
+			+ "table.querySelectorAll('tr').forEach(function(row){"
+			+ "var cells=row.querySelectorAll('td');"
+			+ "if(cells[colIdx]){cells[colIdx].style.width=w+'px';cells[colIdx].style.minWidth=w+'px';}"
+			+ "});"
+			+ "}"
+			+ "function onUp(){document.removeEventListener('mousemove',onMove);document.removeEventListener('mouseup',onUp);}"
+			+ "document.addEventListener('mousemove',onMove);"
+			+ "document.addEventListener('mouseup',onUp);"
+			+ "});"
+			+ "});"
+			+ "});"
+			+ "})();";
+
+	/** LESCO UI 19: start the Fill Window Height sizing in the browser (an error in it cannot stop the page) */
+	private static void lescoStartFillHeight(String layoutUuid) {
+		org.zkoss.zk.ui.util.Clients.evalJavaScript("setTimeout(function(){try{" + LESCO_FILL_SCRIPT
+				+ "window.lescoCvFillWatch('" + layoutUuid + "');}catch(e){if(window.console)console.warn('LESCO fill height',e);}},0);");
+	}
+
+	/**
+	 * LESCO UI 19: the browser looks at every shown table box of the Consolidated View 0.8 s and 2.5 s after the build;
+	 * if one has no table, it sends ON_LESCO_TABLES_MISSING to the layout (the server then draws the boxes again).
+	 * On the first open after login the table was built on the server but stayed empty in the browser until F5.
+	 */
+	private static void lescoCheckTablesInBrowser(String layoutUuid) {
+		// a box is "bad" if it is shown but has no table or the table is not visible (height < 4px); only then the browser
+		// reports to the server (with what it has, for the log line of the repair)
+		org.zkoss.zk.ui.util.Clients.evalJavaScript("(function(){var c=function(n){try{"
+				+ "var L=document.getElementById('" + layoutUuid + "');if(!L)return;var bad=false,info=[];"
+				+ "L.querySelectorAll('[" + LESCO_TABLE_BOX_ATTR + "]').forEach(function(b){"
+				+ "var t=b.querySelector('.consolidated-custom-table');var w=t?t.parentNode:null;"
+				+ "var bh=b.getBoundingClientRect().height,th=t?t.getBoundingClientRect().height:-1;"
+				+ "var ts=t?getComputedStyle(t):null,ws=w?getComputedStyle(w):null;"
+				+ "info.push('box h='+Math.round(bh)+' shown='+(b.offsetParent!==null)+' kids='+b.children.length"
+				+ "+' table='+(t?'yes':'no')+' tableH='+Math.round(th)+' trs='+(t?t.querySelectorAll('tr').length:0)"
+				+ "+' tableDisp='+(ts?ts.display+'/'+ts.visibility:'-')"
+				+ "+' wrapH='+(w?Math.round(w.getBoundingClientRect().height):-1)+' wrapTop='+(w?w.scrollTop:-1)"
+				+ "+' wrapDisp='+(ws?ws.display+'/'+ws.visibility:'-'));"
+				+ "if(b.offsetParent!==null&&(!t||th<4))bad=true;});"
+				+ "var wg=zk.Widget.$(L);if(wg&&bad)zAu.send(new zk.Event(wg,'" + ON_LESCO_TABLES_MISSING
+				+ "',{bad:bad,check:n,info:info.join(' | ')},{toServer:true}));"
+				+ "}catch(e){if(window.console)console.warn('LESCO table check',e);}};"
+				+ "setTimeout(function(){c(1);},800);setTimeout(function(){c(2);},2500);})();");
+	}
+
+	/**
+	 * LESCO UI 19: a table box was empty in the browser: build the table again where the server has none, draw every box
+	 * again (what F5 did), start the fill sizing and the column handles again. At most 2 times per Consolidated View;
+	 * one log line tells what the server had (for finding the cause).
+	 */
+	private void lescoRepairTables(org.zkoss.zul.Vlayout layout, List<Object[]> builds, GridTab fillTab, Object data) {
+		if (layout != consolidatedLayout || layout.getPage() == null)
+			return;
+		boolean bad = true;
+		String browserInfo = "";
+		if (data instanceof java.util.Map) {
+			java.util.Map<?, ?> m = (java.util.Map<?, ?>) data;
+			bad = !Boolean.FALSE.equals(m.get("bad"));
+			browserInfo = "check " + m.get("check") + ", browser: " + m.get("info");
+		}
+		if (!bad)
+			return;
+		Object done = layout.getAttribute(ON_LESCO_TABLES_MISSING);
+		int count = done instanceof Integer ? (Integer) done : 0;
+		if (count >= 2)
+			return;
+		layout.setAttribute(ON_LESCO_TABLES_MISSING, count + 1);
+		StringBuilder info = new StringBuilder();
+		for (Object[] entry : builds) {
+			Div placeholder = (Div) entry[0];
+			GridTab gt = (GridTab) entry[1];
+			boolean hadTable = !placeholder.getChildren().isEmpty();
+			info.append(gt.getName()).append(": server table=").append(hadTable ? "yes" : "NO")
+					.append(", attached=").append(placeholder.getPage() != null)
+					.append(", rows=").append(gt.getRowCount()).append("; ");
+			if (!hadTable)
+				placeholder.appendChild(buildConsolidatedCustomTable(gt));
+			placeholder.invalidate();
+		}
+		lescoLog.warning("LESCO UI 19 table box empty in browser, drawn again (try " + (count + 1) + "): " + info
+				+ " | " + browserInfo);
+		if (fillTab != null)
+			lescoStartFillHeight(layout.getUuid());
+		org.zkoss.zk.ui.util.Clients.evalJavaScript("setTimeout(function(){" + LESCO_RESIZE_HANDLES_SCRIPT + "},0);");
+		lescoCheckTablesInBrowser(layout.getUuid());
+	}
 
 	/**
 	 * LESCO UI 13 Fill Window Height (browser): lescoCvFill(layoutId) sets the height of the fill box

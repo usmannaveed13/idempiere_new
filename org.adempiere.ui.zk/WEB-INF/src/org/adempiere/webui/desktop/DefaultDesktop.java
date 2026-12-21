@@ -65,6 +65,7 @@ import org.compiere.model.I_AD_Preference;
 import org.compiere.model.MMenu;
 import org.compiere.model.MPreference;
 import org.compiere.model.MRole;
+import org.compiere.model.MSysConfig;
 import org.compiere.model.MTable;
 import org.compiere.model.MTreeFavorite;
 import org.compiere.model.Query;
@@ -256,6 +257,9 @@ public class DefaultDesktop extends TabbedDesktop implements MenuListener, Seria
         
         UserPreference pref = SessionManager.getSessionApplication().getUserPreference();
         boolean menuCollapsed= pref.isPropertyBool(UserPreference.P_MENU_COLLAPSED);
+        // LESCO UI 16: the desktop starts on Home, and Home always shows the left panel
+        if (MSysConfig.getBooleanValue(LESCO_UI_AUTO_COLLAPSE_MENU, true, Env.getAD_Client_ID(Env.getCtx())))
+        	menuCollapsed = false;
         w.setOpen(!menuCollapsed);
         if (!w.isOpen())
         	LayoutUtils.addSclass("slide", w);
@@ -950,6 +954,50 @@ public class DefaultDesktop extends TabbedDesktop implements MenuListener, Seria
 	protected void preOpenNewTab()
 	{
 		autoHideMenu();
+		lescoCollapseMenu();
+	}
+
+	/** LESCO UI 16: SysConfig switch (default Y, no row needed): collapse the left menu panel when a window opens */
+	public static final String LESCO_UI_AUTO_COLLAPSE_MENU = "LESCO_UI_AUTO_COLLAPSE_MENU";
+
+	/**
+	 * LESCO UI 16: every window (form, process, info ...) opens with the left Favorites / Menu panel collapsed, so the
+	 * window gets the full width (Compiere-like). The user can open the panel again with its arrow; the next window
+	 * that opens collapses it again. Home always shows it (at login and when the Home tab is selected, see
+	 * {@link #lescoMenuForSelectedTab}). The saved user preference (Menu Collapsed) is not changed by this.
+	 */
+	private void lescoCollapseMenu() {
+		lescoSetMenuOpen(false);
+	}
+
+	/**
+	 * LESCO UI 16: called when the user selects a desktop tab (click, or a tab closed): Home shows the left
+	 * Favorites / Menu panel, every other window hides it.
+	 * @param tab the selected desktop tab
+	 */
+	public void lescoMenuForSelectedTab(org.zkoss.zul.Tab tab) {
+		if (tab == null || homeTab == null)
+			return;
+		lescoSetMenuOpen(tab.getLinkedPanel() == homeTab);
+	}
+
+	/**
+	 * LESCO UI 16: open or collapse the left panel (no user preference saved, mobile unchanged)
+	 * @param open
+	 */
+	private void lescoSetMenuOpen(boolean open) {
+		if (mobile || layout == null)
+			return;
+		West w = layout.getWest();
+		if (w == null || !w.isCollapsible() || w.isOpen() == open)
+			return;
+		if (!MSysConfig.getBooleanValue(LESCO_UI_AUTO_COLLAPSE_MENU, true, Env.getAD_Client_ID(Env.getCtx())))
+			return;
+		w.setOpen(open);
+		if (open)
+			LayoutUtils.removeSclass("slide", w);
+		else
+			LayoutUtils.addSclass("slide", w);
 	}
 
 	/**

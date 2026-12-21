@@ -2684,17 +2684,19 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 	/** LESCO: AD_SysConfig key, comma separated AD_Window_IDs with the LESCO Consolidated View look (UI settings phase):
 	 *  buttons side by side, sections in bordered boxes with their field-group title */
 	public static final String LESCO_CV_UI_WINDOWS = "LESCO_CV_UI_WINDOWS";
-	/** LESCO: default of {@link #LESCO_CV_UI_WINDOWS}: 1000376 Customer Services Panel, 229 Window UI Customization */
-	private static final String LESCO_CV_UI_WINDOWS_DEFAULT = "1000376,229";
+	/** LESCO UI 17: default of {@link #LESCO_CV_UI_WINDOWS}: "*" = every window (was "1000376,229" Customer Services
+	 *  Panel + Window UI Customization); a window is taken out with Window UI Customization "Border Layout" = No */
+	private static final String LESCO_CV_UI_WINDOWS_DEFAULT = "*";
 	/** LESCO UI 4: AD_SysConfig key, comma separated AD_Window_IDs whose Consolidated View sections are titled with the
 	 *  tab name (instead of the first field group) and show every field group as a sub-title inside the section */
 	public static final String LESCO_CV_TAB_TITLE_WINDOWS = "LESCO_CV_TAB_TITLE_WINDOWS";
 	/** LESCO UI 4: default of {@link #LESCO_CV_TAB_TITLE_WINDOWS}: 229 Window UI Customization */
 	private static final String LESCO_CV_TAB_TITLE_WINDOWS_DEFAULT = "229";
-	/** LESCO: one equal width for every button of such a row */
-	private static final String LESCO_BUTTON_ROW_WIDTH = "160px";
-	/** LESCO: at most this many buttons per line (Compiere Customer Services Panel: 6); fewer when the box is narrower */
-	private static final int LESCO_BUTTON_ROW_PER_LINE = 6;
+	/**
+	 * LESCO UI 15 compact buttons: smallest width of a button in a button row (the width otherwise fits the label;
+	 * replaces the old fixed 160px / at most 6 per line, see backup ADTabpanel_before_ui15.java)
+	 */
+	private static final String LESCO_BUTTON_MIN_WIDTH = "110px";
 	/** LESCO: bordered box of one Consolidated View section */
 	public static final String LESCO_CV_SECTION_STYLE = "border: 1px solid #c9d4e2; border-radius: 4px; "
 			+ "margin: 6px 12px; box-sizing: border-box; ";
@@ -2725,7 +2727,8 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				Env.getAD_Client_ID(Env.getCtx()));
 		String windowId = String.valueOf(AD_Window_ID);
 		for (String id : list.split(",")) {
-			if (id.trim().equals(windowId))
+			// LESCO UI 17: "*" = every window
+			if (id.trim().equals(windowId) || id.trim().equals("*"))
 				return true;
 		}
 		return false;
@@ -2845,6 +2848,9 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 	/** LESCO UI 3: settings of the section being built (set at the start of enterConsolidated3ColLayout) */
 	private int lescoSectionColumns = 3;
 	private boolean lescoSectionLabelTop = false;
+	/** LESCO UI 22: label right-aligned next to its box (Compiere look), also in the header tab; default (empty or R),
+	 *  false for Label Position L / T */
+	private boolean lescoSectionLabelRight = false;
 	private String lescoSectionColor = null;
 	/** LESCO UI 10: title shown on this tab's Consolidated View section (null = no title) */
 	private String lescoSectionTitleText = null;
@@ -3080,8 +3086,9 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			else
 				wrapper.setStyle("display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; margin-bottom: 4px;");
 			// LESCO_CV_UI_WINDOWS header tab: labels left-aligned, so all labels of a column start at one line
-			String labelAlign = isLescoButtonRowWindow() && (gridTab.getTabLevel() == 0 || lescoSectionLabelTop)
-					? "left" : "right";
+			// LESCO UI 22: Label Position = R -> right-aligned next to the box like Compiere (no gap label -> box)
+			String labelAlign = isLescoButtonRowWindow() && !lescoSectionLabelRight
+					&& (gridTab.getTabLevel() == 0 || lescoSectionLabelTop) ? "left" : "right";
 			units.add(captureAndMoveUnit(labelDiv,
 					(lescoSectionLabelTop ? "flex: 0 0 auto; max-width: none; " : "flex: 0 0 130px; max-width: 130px; ")
 							+ "text-align: " + labelAlign + "; "
@@ -3107,7 +3114,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			currentButtonRowRef[0] = null;
 		} else if (field.getDisplayType() == DisplayType.Button) {
 			// LESCO: in the windows of LESCO_CV_UI_WINDOWS consecutive buttons share one full-width block of
-			// LESCO_BUTTON_ROW_PER_LINE equal buttons per line, whatever AD_Field.IsSameLine says (the AD is shared
+			// compact buttons, as many per line as fit (UI 15), whatever AD_Field.IsSameLine says (the AD is shared
 			// with Compiere and stays unchanged)
 			boolean buttonFlow = isLescoButtonRowWindow();
 			// Window Customization "Same Line = No" on a button: it starts a new button block (new row)
@@ -3119,17 +3126,28 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				container.appendChild(lescoGroupTitle(buttonGroupTitle));
 				customNewRow = true;
 			}
+			// LESCO UI 21 (Compiere look, e.g. CU Queue: Batch | Filter Show All): Window Customization "Same Line = Yes"
+			// on a button right after a normal field -> the button takes the next cell of that field's row (not a
+			// full-width row); the buttons after it join it. Only where it is set, the AD stays unchanged.
+			Component lastInSection = container.getLastChild();
+			boolean inlineCell = buttonFlow && !customNewRow && currentButtonRowRef[0] == null
+					&& Boolean.TRUE.equals(lescoCustomSameLine(field))
+					&& lastInSection instanceof HtmlBasedComponent
+					&& ((HtmlBasedComponent) lastInSection).getSclass() != null
+					&& ((HtmlBasedComponent) lastInSection).getSclass().contains("consolidated-field-wrap");
 			if (currentButtonRowRef[0] == null || (!field.isSameLine() && !buttonFlow) || customNewRow) {
 				currentButtonRowRef[0] = new Div();
 				currentButtonRowRef[0].setSclass("consolidated-button-row");
-				if (buttonFlow)
-					// auto-fill = only as many buttons per line as fit, the rest wraps (never past the box border);
-					// at most 6 per line
-					currentButtonRowRef[0].setStyle("display: grid; grid-template-columns: repeat(auto-fill, "
-							+ LESCO_BUTTON_ROW_WIDTH + "); gap: 6px 8px; grid-column: 1 / -1; min-width: 0; "
-							+ "max-width: calc(" + LESCO_BUTTON_ROW_PER_LINE + " * " + LESCO_BUTTON_ROW_WIDTH + " + "
-							+ (LESCO_BUTTON_ROW_PER_LINE - 1) + " * 8px); "
-							+ "box-sizing: border-box; margin: 4px 0 12px 0;");
+				if (inlineCell)
+					currentButtonRowRef[0].setStyle("display: flex; flex-wrap: wrap; align-items: center; "
+							+ "align-self: center; gap: 6px 8px; min-width: 0; box-sizing: border-box; "
+							+ "margin: 0 0 4px 0;");
+				else if (buttonFlow)
+					// LESCO UI 15 compact buttons: a wrapping row, as many buttons per line as fit (no 6-per-line
+					// limit any more), the rest wraps (never past the box border); little space below
+					currentButtonRowRef[0].setStyle("display: flex; flex-wrap: wrap; align-items: center; "
+							+ "gap: 6px 8px; grid-column: 1 / -1; min-width: 0; "
+							+ "box-sizing: border-box; margin: 2px 0;");
 				else
 					currentButtonRowRef[0].setStyle("display: flex; gap: 8px; grid-column: 1 / -1; width: 100%; "
 							+ "box-sizing: border-box; margin-top: 2px;");
@@ -3137,27 +3155,30 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			}
 			String buttonLabel = comp instanceof org.zkoss.zul.Button
 					? ((org.zkoss.zul.Button) comp).getLabel() : null;
-			String buttonWidthPct = buttonFlow ? LESCO_BUTTON_ROW_WIDTH
-					: (buttonLabel != null && buttonLabel.length() <= 15) ? "12%" : "25%";
-			// LESCO UI 3: Empty Cells Before (in the button block), Button Width (px; wider = more cells), Button Colour
+			String buttonWidthPct = (buttonLabel != null && buttonLabel.length() <= 15) ? "12%" : "25%";
+			// LESCO UI 15 compact buttons: width fits the label, at least LESCO_BUTTON_MIN_WIDTH so short buttons
+			// still look even (Compiere look); Button Width (Field Customization) = exact width
+			String buttonSize = buttonFlow
+					? "flex: 0 0 auto; width: auto; min-width: " + LESCO_BUTTON_MIN_WIDTH + "; max-width: 100%;"
+					: "flex: 0 0 " + buttonWidthPct + "; min-width: 0; width: " + buttonWidthPct + ";";
+			// LESCO UI 3: Empty Cells Before (in the button row), Button Width (px), Button Colour
 			String buttonExtra = "";
 			if (udButton != null) {
-				lescoAddSpacers(currentButtonRowRef[0], lescoUDInt(udButton, "LESCO_UI_SpaceBefore"), false);
+				// each empty cell = a gap as wide as a short button
+				for (int s = 0; s < Math.min(lescoUDInt(udButton, "LESCO_UI_SpaceBefore"), 12); s++) {
+					Div spacer = new Div();
+					spacer.setSclass("lesco-cv-spacer");
+					spacer.setStyle("flex: 0 0 " + LESCO_BUTTON_MIN_WIDTH + "; min-height: 1px;");
+					currentButtonRowRef[0].appendChild(spacer);
+				}
 				int buttonWidth = lescoUDInt(udButton, "LESCO_UI_ButtonWidth");
 				if (buttonWidth > 0) {
-					int cellWidth = Integer.parseInt(LESCO_BUTTON_ROW_WIDTH.replace("px", ""));
-					buttonWidth = Math.max(40, Math.min(buttonWidth,
-							LESCO_BUTTON_ROW_PER_LINE * cellWidth + (LESCO_BUTTON_ROW_PER_LINE - 1) * 8));
-					int cells = (buttonWidth + 8 + cellWidth + 7) / (cellWidth + 8);
-					buttonWidthPct = buttonWidth + "px";
-					if (cells > 1)
-						buttonExtra += " grid-column: span " + cells + ";";
+					buttonWidth = Math.max(40, Math.min(buttonWidth, 1200));
+					buttonSize = "flex: 0 0 " + buttonWidth + "px; width: " + buttonWidth + "px; min-width: 0; max-width: 100%;";
 				}
 				buttonExtra += lescoButtonColorStyle(lescoUDString(udButton, "LESCO_UI_ButtonColor"));
 			}
-			Object[] buttonUnit = captureAndMoveUnit(comp,
-					"flex: 0 0 " + buttonWidthPct + "; min-width: 0; width: " + buttonWidthPct + ";"
-							+ (buttonFlow ? " max-width: 100%;" : "") + buttonExtra);
+			Object[] buttonUnit = captureAndMoveUnit(comp, buttonSize + buttonExtra);
 			units.add(buttonUnit);
 			// Clear hflex/width so flex sizing overrides ZK's client-side stretch
 			if (comp instanceof HtmlBasedComponent) {
@@ -3248,6 +3269,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		// LESCO UI 3: section settings of the Tab Customization (defaults = today's LESCO look)
 		lescoSectionColumns = 3;
 		lescoSectionLabelTop = false;
+		lescoSectionLabelRight = false;
 		lescoSectionColor = null;
 		lescoSectionTitleText = null;
 		if (isLescoButtonRowWindow()) {
@@ -3258,13 +3280,28 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			if (columns >= 1 && columns <= 4)
 				lescoSectionColumns = columns;
 			lescoSectionLabelTop = "T".equals(lescoUDString(udTab, "LESCO_UI_LabelPosition"));
+			// LESCO UI 22: right-aligned next to the box is the default for every window (empty or R); L = the old
+			// left-aligned header look (opt-out per section), T = on top
+			String labelPosition = lescoUDString(udTab, "LESCO_UI_LabelPosition");
+			lescoSectionLabelRight = !"L".equals(labelPosition) && !"T".equals(labelPosition);
 			lescoSectionColor = lescoCssColor(lescoUDString(udTab, "LESCO_UI_SectionColor"));
 			boolean collapsible = "Y".equals(lescoUDString(udTab, "LESCO_UI_Collapsible"));
 			boolean startCollapsed = collapsible && "Y".equals(lescoUDString(udTab, "LESCO_UI_StartCollapsed"));
 			String sectionBackground = lescoSectionBackground(gridTab);
 			// LESCO UI 11 Max Height: a taller section scrolls inside its own box (0 = no limit)
 			int maxHeight = lescoSectionMaxHeight(gridTab);
-			grid.setStyle("display: grid; grid-template-columns: repeat(" + lescoSectionColumns + ", 1fr); "
+			// LESCO UI 23 Column Width (px): each column this wide, columns packed from the left with a small gap (less
+			// space between the fields); empty / under 150 = the columns spread over the full width (1fr)
+			// 1 = fit to content like Compiere (ALayout: each column as wide as its widest field, little space between)
+			int columnWidth = lescoUDInt(udTab, "LESCO_UI_ColumnWidth");
+			String gridColumns = columnWidth == 1
+					? "grid-template-columns: repeat(" + lescoSectionColumns + ", max-content); column-gap: 16px; "
+							+ "justify-content: start; "
+					: columnWidth >= 150
+					? "grid-template-columns: repeat(" + lescoSectionColumns + ", minmax(0, " + Math.min(columnWidth, 2000)
+							+ "px)); column-gap: 16px; justify-content: start; "
+					: "grid-template-columns: repeat(" + lescoSectionColumns + ", 1fr); ";
+			grid.setStyle("display: grid; " + gridColumns
 					+ "padding: 6px 10px; " + LESCO_CV_SECTION_STYLE + "width: calc(100% - 24px); "
 					// LESCO UI 9 Section Background (empty = white)
 					+ "background: " + sectionBackground + ";"
@@ -3368,7 +3405,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				+ ".consolidated-button-row button, "
 				+ ".consolidated-button-row .z-button { "
 				+ "height: 22px !important; min-height: 22px !important; "
-				+ "line-height: 20px !important; padding: 1px 8px !important; "
+				+ "line-height: 20px !important; padding: 1px 12px !important; "
 				+ "font-size: 12px !important; box-sizing: border-box !important; "
 				+ "white-space: nowrap !important; overflow: hidden !important; "
 				+ "text-overflow: ellipsis !important; } "

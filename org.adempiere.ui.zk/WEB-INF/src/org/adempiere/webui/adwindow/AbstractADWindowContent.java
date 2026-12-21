@@ -973,9 +973,13 @@ public abstract class AbstractADWindowContent extends AbstractUIPart implements 
 		return isLescoDefaultWindow(adWindowId);
 	}
 
-	/** LESCO UI 5: true if Window UI Customization "Open in New Browser Tab" = Yes for this window and login */
+	/**
+	 * LESCO UI 5: true if the "Open in New Browser Tab" button is shown for this window and login.
+	 * LESCO UI 17: on for every window by default (empty or no customization row); Window UI Customization
+	 * "Open in New Browser Tab" = No takes it away.
+	 */
 	public boolean isLescoOpenInNewTab() {
-		return "Y".equals(ADTabpanel.lescoWindowSetting(adWindowId, "LESCO_UI_OpenNewTab"));
+		return !"N".equals(ADTabpanel.lescoWindowSetting(adWindowId, "LESCO_UI_OpenNewTab"));
 	}
 
 	/**

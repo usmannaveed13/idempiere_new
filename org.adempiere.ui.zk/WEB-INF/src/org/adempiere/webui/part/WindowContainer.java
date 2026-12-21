@@ -28,6 +28,7 @@ import org.adempiere.webui.component.Tabs;
 import org.adempiere.webui.component.ToolBar;
 import org.adempiere.webui.component.ToolBarButton;
 import org.adempiere.webui.component.Window;
+import org.adempiere.webui.desktop.DefaultDesktop;
 import org.adempiere.webui.desktop.TabbedDesktop;
 import org.adempiere.webui.panel.IHelpContext;
 import org.adempiere.webui.session.SessionManager;
@@ -419,6 +420,9 @@ public class WindowContainer extends AbstractUIPart implements EventListener<Eve
         tab.addEventListener(Events.ON_SELECT, new EventListener<Event>() {
 			public void onEvent(Event event) throws Exception {
 				Tab tab = (Tab)event.getTarget();
+				// LESCO UI 16: Home shows the left Favorites / Menu panel, other windows hide it
+				if (SessionManager.getAppDesktop() instanceof DefaultDesktop)
+					((DefaultDesktop) SessionManager.getAppDesktop()).lescoMenuForSelectedTab(tab);
 				org.zkoss.zul.Tabpanel panel = tab.getLinkedPanel();
 				if (panel == null) {
 					return;
