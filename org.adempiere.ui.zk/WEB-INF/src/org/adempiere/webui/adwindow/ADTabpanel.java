@@ -3322,8 +3322,8 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 			String widthSclass = lescoSectionWidthSclass(gridTab);
 			if (widthSclass != null)
 				LayoutUtils.addSclass(widthSclass, grid);
-			String groupTitle = null;
-			if (udTab != null && !Util.isEmpty(udTab.getName(), true))
+			String groupTitle = LescoTestingPage.tabTitle(gridTab); // LESCO testing page: every tab has its title
+			if (groupTitle == null && udTab != null && !Util.isEmpty(udTab.getName(), true))
 				groupTitle = udTab.getName();
 			// LESCO UI 4: LESCO_CV_TAB_TITLE_WINDOWS -> the tab name is the section title (field groups become sub-titles)
 			if (groupTitle == null && isLescoTabTitleWindow())

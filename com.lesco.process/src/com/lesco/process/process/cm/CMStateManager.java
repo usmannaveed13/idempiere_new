@@ -73,7 +73,7 @@ private String viewDetails(int filterId)
 	int windowId = com.lesco.process.util.cm.MrViewDetail.windowId(t.window);
 	if (windowId <= 0)
 		throw new org.adempiere.exceptions.AdempiereException("Window '" + t.window + "' not found.");
-	com.lesco.process.util.BillInstalmentWindow.open(windowId, t.firstTable, t.keyColumn, t.id, t.emptyTables);
+	com.lesco.process.util.BillInstalmentWindow.open(getProcessInfo(), windowId, t.firstTable, t.keyColumn, t.id, t.emptyTables);
 	return "";
 }
 

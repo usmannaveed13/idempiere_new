@@ -144,6 +144,6 @@ public class CP52Filter extends SvrProcess {
 	private void zoom(final int newRec) {
 		if (newRec <= 0)
 			return;
-		Cp52Window.open(newRec); // filters EVERY tab by CU_NAMECONTACTS_DETAIL_ID (no AEnv.zoom: it filters the first tab only)
+		Cp52Window.open(getProcessInfo(), Cp52Window.AD_WINDOW_ID, newRec); // testing page: shown in its box; filters EVERY tab by CU_NAMECONTACTS_DETAIL_ID (no AEnv.zoom: it filters the first tab only)
 	}
 }

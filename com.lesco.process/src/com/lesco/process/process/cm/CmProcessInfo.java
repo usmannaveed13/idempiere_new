@@ -160,7 +160,7 @@ public class CmProcessInfo {
 			String[] first = firstTab(windowId);
 			if (first == null)
 				throw new AdempiereException("Window " + windowId + " has no tab");
-			BillInstalmentWindow.open(windowId, first[0], first[1], windowRecID, emptyTables == null ? new String[0] : emptyTables);
+			BillInstalmentWindow.open(pi, windowId, first[0], first[1], windowRecID, emptyTables == null ? new String[0] : emptyTables);
 			if (refresh)
 				ProcessWindowRefresh.refreshAllTabsAndDisplay(pi);
 			return "";

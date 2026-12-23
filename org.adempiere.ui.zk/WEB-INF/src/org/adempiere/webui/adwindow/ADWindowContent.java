@@ -151,7 +151,8 @@ public class ADWindowContent extends AbstractADWindowContent
     	if (Events.ON_CTRL_KEY.equals(event.getName())) {
     		KeyEvent keyEvent = (KeyEvent) event;
     		//enter == 13
-    		if (keyEvent.getKeyCode() == 13 && this.getComponent().getParent().isVisible()) {
+    		if (keyEvent.getKeyCode() == 13 && this.getComponent().getParent().isVisible()
+    				&& LescoTestingPage.isKeyTarget(getWindowNo())) {
     			IADTabpanel panel = adTabbox.getSelectedTabpanel();
     			if (panel != null) {
     				if (panel.onEnterKey()) {

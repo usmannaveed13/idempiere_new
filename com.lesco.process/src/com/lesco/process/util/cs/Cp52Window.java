@@ -40,21 +40,34 @@ public final class Cp52Window {
 
 	/** Open the given CP-52 window (1000731 or 1000743) filtered to newRec; schedules the work on the ZK desktop thread. */
 	public static void open(final int windowId, final int newRec) {
+		open(null, windowId, newRec);
+	}
+
+	/**
+	 * Same, opened by a button process: pi tells the testing page (LescoTestingPage) which box the button was clicked in, so the window is shown
+	 * in its box of the page. Outside a testing page (or pi null) it opens in a new tab as before.
+	 */
+	public static void open(org.compiere.process.ProcessInfo pi, final int windowId, final int newRec) {
+		final int callerNo = pi != null && pi.getProcessUI() instanceof org.adempiere.webui.apps.AbstractProcessDialog
+				? ((org.adempiere.webui.apps.AbstractProcessDialog) pi.getProcessUI()).getWindowNo() : 0;
 		try {
-			AEnv.executeAsyncDesktopTask(() -> doOpen(windowId, newRec));
+			AEnv.executeAsyncDesktopTask(() -> doOpen(callerNo, windowId, newRec));
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Could not schedule opening of window " + windowId, e);
 		}
 	}
 
-	private static void doOpen(final int windowId, final int newRec) {
+	private static void doOpen(final int callerNo, final int windowId, final int newRec) {
 		try {
 			IDesktop desktop = SessionManager.getAppDesktop();
 			if (desktop == null) {
 				log.warning("No desktop - window " + windowId + " not opened");
 				return;
 			}
-			desktop.openWindow(windowId, query(FIRST_TABLE, newRec), (ADWindow window) -> filterAllTabs(windowId, window, newRec));
+			org.adempiere.util.Callback<ADWindow> filter = window -> filterAllTabs(windowId, window, newRec);
+			if (org.adempiere.webui.adwindow.LescoTestingPage.openInPage(callerNo, windowId, query(FIRST_TABLE, newRec), filter))
+				return; // testing page: shown in its box
+			desktop.openWindow(windowId, query(FIRST_TABLE, newRec), filter);
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Could not open window " + windowId, e);
 		}

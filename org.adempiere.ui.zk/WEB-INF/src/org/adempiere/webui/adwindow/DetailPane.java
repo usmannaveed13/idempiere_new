@@ -500,6 +500,11 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					Div customTablePlaceholder = new Div();
 					// LESCO UI 19: marks the table box for the browser check (lescoCheckTablesInBrowser)
 					customTablePlaceholder.setClientAttribute(LESCO_TABLE_BOX_ATTR, "1");
+					// LESCO testing page: title of the tab over the table (drawn by the CSS of the page)
+					if (LescoTestingPage.tabTitle(customTableGridTab) != null)
+						customTablePlaceholder.setClientAttribute("data-lesco-title", LescoTestingPage.tabTitle(customTableGridTab));
+					if (LescoTestingPage.tabNote(customTableGridTab) != null)
+						customTablePlaceholder.setClientAttribute("data-lesco-note", LescoTestingPage.tabNote(customTableGridTab));
 					// LESCO_CV_UI_WINDOWS: the table sits in a bordered box like the form sections (new component, dropped on exit)
 					if (ADTabpanel.isLescoUIWindow(customTableGridTab.getAD_Window_ID())) {
 						customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
@@ -515,7 +520,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 						// LESCO UI 13 Fill Window Height: the first table section set so becomes the fill box (full
 						// width; its height is set in the browser by LESCO_FILL_SCRIPT, the table scrolls inside it)
 						// (UI 24: only a table shown by its display logic, e.g. MR Keypunch / MR View Details: General or MDI)
-						if (lescoFillGridTab == null && ADTabpanel.isLescoFillHeightTab(customTableGridTab)
+						if (lescoFillGridTab == null && LescoTestingPage.tableMaxHeight(customTableGridTab) == 0
+								&& ADTabpanel.isLescoFillHeightTab(customTableGridTab)
 								&& customTableGridTab.isDisplayed()) {
 							lescoFillGridTab = customTableGridTab;
 							customTablePlaceholder.setStyle(ADTabpanel.LESCO_CV_SECTION_STYLE
@@ -887,7 +893,10 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		// header row below can stay on top); 0 = no limit = old behaviour
 		// LESCO UI 13 Fill Window Height: the wrapper takes all the height of the fill box and scrolls (wins over Max Height)
 		final boolean fill = gridTab != null && gridTab == lescoFillGridTab;
-		final int maxHeight = fill ? 0 : ADTabpanel.lescoSectionMaxHeight(gridTab);
+		int limit = ADTabpanel.lescoSectionMaxHeight(gridTab);
+		if (limit == 0)
+			limit = LescoTestingPage.tableMaxHeight(gridTab); // LESCO testing page: only the page and long tables scroll
+		final int maxHeight = fill ? 0 : limit;
 		if (fill)
 			wrapper.setStyle("max-width: 100%; overflow: auto; margin: 0 6px; flex: 1 1 auto; min-height: 0;");
 		else if (maxHeight > 0)
@@ -911,6 +920,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 			return wrapper;
 		}
 
+		final boolean testingPage = LescoTestingPage.tableMaxHeight(gridTab) > 0; // LESCO testing page
 		Table table = new Table();
 		table.setSclass("consolidated-custom-table");
 		table.setStyle("border-collapse: collapse; width: auto; border: 1px solid #c8c8c8; "
@@ -928,7 +938,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		Tr headerRow = new Tr();
 		for (GridField field : fields) {
 			Td th = new Td();
-			int widthPx = getConsolidatedCustomTableColumnWidth(field, gridTab);
+			int widthPx = testingPage ? 0 : getConsolidatedCustomTableColumnWidth(field, gridTab); // 0 = fits its content
 			th.setStyle("background: #eef3fa; border: 1px solid #c8c8c8; padding: 4px 8px; "
 					+ "font-weight: 600; font-size: 12px; text-align: center; white-space: nowrap; "
 					+ "width: " + widthPx + "px; min-width: " + widthPx + "px; box-sizing: border-box; "
@@ -937,6 +947,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					+ (stickyHeader ? "position: sticky; top: 0; z-index: 2; " : "position: relative; ")
 					+ "user-select: none;");
 			String header = field.getHeader();
+			if (testingPage && "-".equals(header))
+				header = "Select"; // the tick column of the queues has no name
 			if (header != null) {
 				String[] words = header.trim().split("\\s+");
 				for (int w = 0; w < words.length; w++) {
@@ -987,6 +999,16 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 							+ "white-space: nowrap; box-sizing: border-box;");
 					td.appendChild(new org.zkoss.zul.Label(value != null ? String.valueOf(value) : ""));
 				}
+				row.appendChild(td);
+			}
+			table.appendChild(row);
+		}
+		// LESCO testing page: an empty table shows three empty lines
+		for (int r = rowCount; testingPage && rowCount == 0 && r < 3; r++) {
+			Tr row = new Tr();
+			for (int c = 0; c < fields.size(); c++) {
+				Td td = new Td();
+				td.setStyle("border: 1px solid #dbe2ea; height: 20px;");
 				row.appendChild(td);
 			}
 			table.appendChild(row);
@@ -1050,7 +1072,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 		sb.append("<table class=\"consolidated-custom-table lesco-ft\" style=\"border-collapse: collapse; width: auto; "
 				+ "border: 1px solid #c8c8c8; border-radius: 3px; box-sizing: border-box;\"><tr>");
 		for (GridField field : fields) {
-			int widthPx = getConsolidatedCustomTableColumnWidth(field, gridTab);
+			int widthPx = LescoTestingPage.tableMaxHeight(gridTab) > 0 ? 0 : getConsolidatedCustomTableColumnWidth(field, gridTab);
 			sb.append("<td style=\"background: #eef3fa; border: 1px solid #c8c8c8; padding: 4px 8px; font-weight: 600; "
 					+ "font-size: 12px; text-align: center; white-space: nowrap; width: ").append(widthPx)
 					.append("px; min-width: ").append(widthPx).append("px; box-sizing: border-box; ")
@@ -1565,7 +1587,8 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 	 * @return true = shown, the table must be built
 	 */
 	private static boolean lescoShowTableBox(Div placeholder, GridTab gt) {
-		boolean shown = !ADTabpanel.isLescoFastTableWindow(gt.getAD_Window_ID()) || gt.isDisplayed();
+		boolean shown = !ADTabpanel.isLescoFastTableWindow(gt.getAD_Window_ID()) || gt.isDisplayed()
+				|| LescoTestingPage.tabTitle(gt) != null; // LESCO testing page: all fields are always shown
 		if (placeholder.isVisible() != shown)
 			placeholder.setVisible(shown);
 		return shown;

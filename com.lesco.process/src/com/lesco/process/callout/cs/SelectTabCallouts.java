@@ -327,7 +327,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("Units Adjusted:" + UnitsAdjusted);
 
 			}// end of if
@@ -343,7 +343,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("units Adjusted: " + UnitsAdjusted);
 			}// end else
 
@@ -684,7 +684,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("Units Adjusted:" + UnitsAdjusted);
 
 			}// end of if
@@ -700,7 +700,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("units Adjusted: " + UnitsAdjusted);
 			}// end else
 
@@ -1523,7 +1523,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("Units Adjusted:" + UnitsAdjusted);
 
 			}// end of if
@@ -1539,7 +1539,7 @@ public class SelectTabCallouts extends CalloutEngine {
 				System.out.println("#############\t\tUnitsAdjusted:"
 						+ UnitsAdjusted);
 				p_grdTab_mTab.setValue("UNITSADJUSTED",
-						(double) Math.round(UnitsAdjusted));
+						String.valueOf(Math.round(UnitsAdjusted))); // LESCO: UnsignedNumNew (10001689) is a text field in iDempiere; a Double failed the save
 				System.out.println("units Adjusted: " + UnitsAdjusted);
 			}// end else
 

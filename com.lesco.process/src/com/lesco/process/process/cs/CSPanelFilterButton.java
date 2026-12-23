@@ -429,7 +429,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Bill Instalment: customer=" + cust + " panel=" + recID + " newRec=" + newRec + " office=" + office);
-		BillInstalmentWindow.open(newRec);
+		BillInstalmentWindow.open(getProcessInfo(), BillInstalment.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -458,7 +458,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Withdraw Instalment: customer=" + cust + " panel=" + recID + " newRec=" + newRec);
-		BillInstalmentWindow.open(WithdrawInstalment.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), WithdrawInstalment.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -488,7 +488,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Due Date Extension: customer=" + cust + " panel=" + recID + " newRec=" + newRec + " office=" + office);
-		BillInstalmentWindow.open(DueDateExtension.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), DueDateExtension.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -516,7 +516,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Adjust PTV Fee: customer=" + cust + " panel=" + recID + " newRec=" + newRec);
-		BillInstalmentWindow.open(PtvFeeAdjustment.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), PtvFeeAdjustment.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -544,7 +544,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("WE Free Supply: customer=" + cust + " panel=" + recID + " newRec=" + newRec);
-		BillInstalmentWindow.open(WapdaEmpFreeSupply.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), WapdaEmpFreeSupply.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -571,7 +571,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Change MDI History: customer=" + cust + " panel=" + recID + " newRec=" + newRec);
-		BillInstalmentWindow.open(ChangeMdiHistory.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), ChangeMdiHistory.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -597,7 +597,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Withdraw LPS: customer=" + cust + " panel=" + recID + " newRec=" + newRec);
-		BillInstalmentWindow.open(WithdrawLps.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), WithdrawLps.AD_WINDOW_ID, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 
@@ -701,7 +701,7 @@ public class CSPanelFilterButton extends SvrProcess {
 		}
 		if (log.isLoggable(Level.INFO))
 			log.info("Finalized View Details " + type + ": filter=" + filterId + " customer=" + cust + " doc=" + docId + " newRec=" + newRec);
-		BillInstalmentWindow.open(windowId, BillInstalment.T_CUSTOMERDETAIL, newRec);
+		BillInstalmentWindow.open(getProcessInfo(), windowId, BillInstalment.T_CUSTOMERDETAIL, newRec);
 		return "";
 	}
 

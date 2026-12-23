@@ -286,14 +286,13 @@ public class WStringEditor extends WEditor implements ContextMenuListener
     @Override
     public void setValue(Object value)
     {
-        if (value != null)
-        {
-            getComponent().setValue(value.toString());
-        }
-        else
-        {
-            getComponent().setValue("");
-        }
+        String text = value != null ? value.toString() : "";
+        // LESCO: the AD is shared with Compiere, where the field length only limited typing. A stored value longer than the AD length
+        // (e.g. CS "Last Bill Paid": AD length 10, data "3132 on 08-APR-26 at BOP ...") made ZK throw WrongValueException, and the window
+        // was not drawn. Such a value is shown in full; for a value that fits, the AD length is the limit again.
+        if (gridField != null && gridField.getFieldLength() > 0)
+            getComponent().setMaxlength(Math.max(gridField.getFieldLength(), text.length()));
+        getComponent().setValue(text);
         oldValue = getComponent().getValue();
     }
 

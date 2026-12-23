@@ -673,7 +673,7 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
         else if(IDesktop.ON_CLOSE_WINDOW_SHORTCUT_EVENT.equals(eventName)) {
         	IDesktop desktop = SessionManager.getAppDesktop();
         	if (windowNo > 0 && desktop.isCloseTabWithShortcut())
-        		desktop.closeWindow(windowNo);
+        		desktop.closeWindow(LescoTestingPage.tabWindowNo(windowNo));
         	else
         		desktop.setCloseTabWithShortcut(true);
         }

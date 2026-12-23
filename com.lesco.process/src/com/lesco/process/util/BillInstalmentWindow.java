@@ -5,6 +5,7 @@ import java.util.logging.Level;
 import org.adempiere.webui.adwindow.ADWindow;
 import org.adempiere.webui.adwindow.IADTabbox;
 import org.adempiere.webui.adwindow.IADTabpanel;
+import org.adempiere.webui.adwindow.LescoTestingPage;
 import org.adempiere.webui.apps.AEnv;
 import org.adempiere.webui.desktop.IDesktop;
 import org.adempiere.webui.session.SessionManager;
@@ -59,8 +60,24 @@ public final class BillInstalmentWindow {
 	 * count ran past GRIDTABLE_INITIAL_COUNT_TIMEOUT_IN_SECONDS and iDempiere then reported "No Records found" as an error).
 	 */
 	public static void open(final int windowId, final String firstTable, final String keyColumn, final int id, final String... emptyTables) {
+		open(null, windowId, firstTable, keyColumn, id, emptyTables);
+	}
+
+	/**
+	 * Customer Services helper window (key CS_PANELFILTER_ID) opened by a button process: pi tells the testing page (LescoTestingPage) which box
+	 * the button was clicked in, so the window is shown in its box of the page. Outside a testing page it opens in a new tab as before.
+	 */
+	public static void open(org.compiere.process.ProcessInfo pi, final int windowId, final String firstTable, final int newRec) {
+		open(pi, windowId, firstTable, KEY_COLUMN, newRec);
+	}
+
+	/** Same; if the button was clicked in a testing page (LescoTestingPage) that holds the window, it is shown there instead of in a new tab. */
+	public static void open(org.compiere.process.ProcessInfo pi, final int windowId, final String firstTable, final String keyColumn, final int id,
+			final String... emptyTables) {
+		final int callerNo = pi != null && pi.getProcessUI() instanceof org.adempiere.webui.apps.AbstractProcessDialog
+				? ((org.adempiere.webui.apps.AbstractProcessDialog) pi.getProcessUI()).getWindowNo() : 0;
 		try {
-			AEnv.executeAsyncDesktopTask(() -> doOpen(windowId, firstTable, keyColumn, id, emptyTables));
+			AEnv.executeAsyncDesktopTask(() -> doOpen(callerNo, windowId, firstTable, keyColumn, id, emptyTables));
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Could not schedule opening of window " + windowId, e);
 		}
@@ -84,6 +101,9 @@ public final class BillInstalmentWindow {
 				Thread.sleep(1500);
 				new org.adempiere.webui.util.ServerPushTemplate(desktop).executeAsync(() -> {
 					try {
+						// testing page: only its box is emptied, and no second message (the page already popped up the process result)
+						if (LescoTestingPage.closeSection(windowNo))
+							return;
 						org.zkoss.zk.ui.util.Clients.showNotification(message, "info", null, "middle_center", 4000);
 						IDesktop d = SessionManager.getAppDesktop();
 						if (d != null)
@@ -101,15 +121,17 @@ public final class BillInstalmentWindow {
 	}
 
 	/** runs on the UI thread */
-	private static void doOpen(final int windowId, final String firstTable, final String keyColumn, final int newRec, final String[] emptyTables) {
+	private static void doOpen(final int callerNo, final int windowId, final String firstTable, final String keyColumn, final int newRec, final String[] emptyTables) {
 		try {
 			IDesktop desktop = SessionManager.getAppDesktop();
 			if (desktop == null) {
 				log.warning("No desktop - window " + windowId + " not opened");
 				return;
 			}
-			desktop.openWindow(windowId, query(firstTable, keyColumn, newRec),
-					(ADWindow window) -> filterAllTabs(window, keyColumn, newRec, emptyTables));
+			org.adempiere.util.Callback<ADWindow> filter = window -> filterAllTabs(window, keyColumn, newRec, emptyTables);
+			if (LescoTestingPage.openInPage(callerNo, windowId, query(firstTable, keyColumn, newRec), filter))
+				return;
+			desktop.openWindow(windowId, query(firstTable, keyColumn, newRec), filter);
 		} catch (Exception e) {
 			log.log(Level.SEVERE, "Could not open window " + windowId, e);
 		}
@@ -215,6 +237,16 @@ public final class BillInstalmentWindow {
 	private static final ThreadLocal<Boolean> SHARING = new ThreadLocal<>();
 
 	private static void doShareTabContextAndDisplay(IADTabbox tabbox) {
+		// a data event can arrive after the window was closed / replaced (e.g. testing page: Submit empties the box and opens a new window
+		// there); the old window is no longer registered then and its toolbar would fail (NPE in ADWindowToolbar.dynamicDisplay): skip it
+		try {
+			IADTabpanel first = tabbox.getTabCount() > 0 ? tabbox.getADTabpanel(0) : null;
+			GridTab firstTab = first == null ? null : first.getGridTab();
+			if (firstTab == null || ADWindow.get(firstTab.getWindowNo()) == null)
+				return;
+		} catch (Exception e) {
+			return;
+		}
 		for (int i = 0; i < tabbox.getTabCount(); i++) {
 			try {
 				IADTabpanel panel = tabbox.getADTabpanel(i);
