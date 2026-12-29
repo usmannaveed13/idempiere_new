@@ -146,6 +146,8 @@ public abstract class LescoTestingPage extends ADForm {
 		int viewerOf = -1; // >= 0: viewer box, starts empty and shows any window a button of box viewerOf opens (see viewer())
 		Label titleLabel;
 		String emptyText;
+		boolean wanted; // loadWhenShown(): the box came near the screen, its window may be loaded now
+		long wantedAt; // order of the wish: the box asked for last (the one on the screen now) is loaded first
 	}
 
 	/** a real window in a box; it is registered in the desktop like every window */
@@ -160,7 +162,14 @@ public abstract class LescoTestingPage extends ADForm {
 		}
 	}
 
+	/** open testing pages (weak: a page that is gone is dropped by itself); used when a button does not say which box it was clicked in */
+	private static final java.util.Set<LescoTestingPage> PAGES = java.util.Collections
+			.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
 	private final List<Section> sections = new ArrayList<>();
+	/** box opened last by a button of another box, and when (see closeSection: a Submit that also opens the next box) */
+	private Section lastOpened;
+	private long lastOpenedAt;
 	/** box title and tab titles of every window of the page (window() and titles()), used by the viewer boxes */
 	private final Map<Integer, String[]> windowTitles = new HashMap<>();
 	private Div norths; // the toolbars of the windows, without height: Consolidated View hides their buttons anyway
@@ -173,6 +182,19 @@ public abstract class LescoTestingPage extends ADForm {
 
 	/** the windows of the page, with {@link #part}, {@link #arrow}, {@link #window} and {@link #halfWindow} */
 	protected abstract void define();
+
+	/**
+	 * false (default, CM / CS pages): all windows are loaded one after the other at the start. true (big pages, e.g. CU with 22 windows of about
+	 * 3 s each): a box loads its window only when it comes near the screen or a button fills it, so the server is not busy for a minute and
+	 * a button of the first box answers at once.
+	 */
+	protected boolean loadWhenShown() {
+		return false;
+	}
+
+	/** browser event: a box came near the screen (only with loadWhenShown) */
+	private static final String ON_LESCO_VISIBLE = "onLescoVisibleSection";
+	private long wantSeq;
 
 	/** heading over the next boxes */
 	protected void part(String text) {
@@ -254,7 +276,54 @@ public abstract class LescoTestingPage extends ADForm {
 	}
 
 	/** box that shows windowId when a button of box caller opens it: the viewer box of caller, else the box of the window */
+	/**
+	 * false (default): a window opened by a button goes to the viewer box of the clicked box (if it has one). true: it goes to the window's
+	 * own box (e.g. CU: the queue's "Connection Activation" fills box 14 New Connection Activation instead of the viewer)
+	 */
+	protected boolean ownBoxFirst(int windowId) {
+		return false;
+	}
+
+	/**
+	 * false (default, CM / CS pages): the browser tells the server the clicked box only when it is another box than the last one. true (CU): a
+	 * button click always tells it too, just before the button's own request. The CU code opens its windows without saying where the button was
+	 * clicked, so the page must be sure which box that was (24-28 Dec: the server still had box 1 while the user clicked View Details in box 17,
+	 * and the window opened in a new tab).
+	 */
+	protected boolean syncActiveOnButton() {
+		return false;
+	}
+
+	/** false (default, CM / CS): every message of the active box pops up. true (CU): the "Data requeried" message does not pop up */
+	protected boolean noRefreshPopup() {
+		return false;
+	}
+
+	/**
+	 * false (default, CM / CS and all normal windows): ZK unchanged. true (CU): a CLOSED dropdown (ZK Combobox) inside this page skips ZK's
+	 * popup measuring after every server response. 28 Dec Chrome trace: ZK's Combobox.onResponse runs fixPopupDimension_ and
+	 * _checkPopupSpaceAndPosition for every combobox on the page, open or not, after each response; with ~52 dropdowns in the loaded boxes each
+	 * response forced ~6 s of page layout, so typing / pasting in box 1 froze after a panel button had loaded another box (F5 helped). A skipped
+	 * dropdown remembers it and runs ZK's own fixPopupDimension_ once when it opens; an open dropdown works exactly as before.
+	 */
+	protected boolean fastCombos() {
+		return false;
+	}
+
+	/** see {@link #fastCombos()}; installed once per browser page, acts only on dropdowns inside an element with data-lesco-fastcombo */
+	private static final String FAST_COMBO_JS = "zk.load('zul.inp',function(){var p=zul.inp.Combobox.prototype;if(p.lescoFast)return;p.lescoFast=1;"
+			+ "var r=p.onResponse,o=p.open;"
+			+ "p.onResponse=function(){var n=this.$n();if(!this.isOpen()&&n&&n.closest&&n.closest('[data-lesco-fastcombo]')){this.lescoSkip=1;return;}"
+			+ "return r.apply(this,arguments);};"
+			+ "p.open=function(){var x=o.apply(this,arguments);if(this.lescoSkip&&this.isOpen()){this.lescoSkip=0;try{this.fixPopupDimension_();}catch(e){}}"
+			+ "return x;};});";
+
 	private Section target(Section caller, int windowId) {
+		if (ownBoxFirst(windowId)) {
+			Section own = find(windowId);
+			if (own != null && own.viewerOf < 0)
+				return own;
+		}
 		for (Section s : sections) {
 			if (s.viewerOf >= 0 && s.viewerOf == caller.index)
 				return s;
@@ -294,7 +363,12 @@ public abstract class LescoTestingPage extends ADForm {
 		}
 		s.box.appendChild(head);
 		s.body = newBody();
-		s.body.appendChild(new Label("Loading ..."));
+		Label wait = new Label(loadWhenShown() && s.index > 0 ? "Loads when you scroll here ..." : "Loading ...");
+		if (loadWhenShown())
+			wait.setSclass("lesco-tp-wait"); // the page asks again for a box on the screen that still shows this text (see chk)
+		s.body.appendChild(wait);
+		if (loadWhenShown() && windowId > 0)
+			s.body.setStyle("min-height:600px;"); // a box not loaded yet is about as high as a window, so only the boxes near the screen load
 		s.box.appendChild(s.body);
 		s.north = new SpaceDiv();
 		s.north.setVisible(false);
@@ -335,6 +409,10 @@ public abstract class LescoTestingPage extends ADForm {
 		bar.appendChild(activeLabel);
 		scroll = new Div();
 		scroll.setSclass("lesco-tp-scroll");
+		if (fastCombos()) {
+			scroll.setClientAttribute("data-lesco-fastcombo", "1");
+			Clients.evalJavaScript(FAST_COMBO_JS);
+		}
 		root.appendChild(scroll);
 		content = new Div();
 		content.setSclass("lesco-tp-page");
@@ -342,6 +420,7 @@ public abstract class LescoTestingPage extends ADForm {
 		content.appendChild(bar);
 		define();
 		activate(sections.get(0));
+		PAGES.add(this);
 
 		// the toolbar follows the mouse; the event is sent before the click itself, so it is handled first
 		// The page moves only when the user moves it: wheel / keys / touch (for 1.2 s), mouse button down (scrollbar, click in a field), or
@@ -354,18 +433,78 @@ public abstract class LescoTestingPage extends ADForm {
 				+ "n.addEventListener('wheel',u,{passive:true});n.addEventListener('touchstart',u,{passive:true});"
 				+ "n.addEventListener('touchmove',u,{passive:true});n.addEventListener('keydown',u,true);"
 				+ "document.addEventListener('mouseup',function(){n.lescoDown=false;},true);"
-				+ "n.addEventListener('scroll',function(){if(mine()){n.lescoTop=n.scrollTop;return;}"
-				+ "if(n.scrollTop!==n.lescoTop)n.scrollTop=n.lescoTop;},{passive:true});"
+				+ "n.addEventListener('scroll',function(){if(mine()){n.lescoTop=n.scrollTop;if(n.lescoSetAnc)n.lescoSetAnc();return;}"
+				+ "if(n.lescoHold&&n.lescoHold())return;if(n.scrollTop!==n.lescoTop)n.scrollTop=n.lescoTop;},{passive:true});"
 				+ "n.addEventListener('focusin',function(e){if(mine())return;var s=e.target.closest?e.target.closest('.lesco-tp-section'):null;"
 				+ "if(s&&s.getAttribute('data-lesco-section')!==(n.lescoActive||'0')){try{e.target.blur();}catch(x){}}},true);"
 				+ "n.addEventListener('mousedown',function(e){n.lescoDown=true;n.lescoTouched=true;var s=e.target.closest('.lesco-tp-section');if(!s)return;"
-				+ "var i=s.getAttribute('data-lesco-section');if(i===n.lescoActive)return;n.lescoActive=i;"
-				+ "zAu.send(new zk.Event(w,'" + ON_LESCO_ACTIVE + "',{i:i},{toServer:true}));},true);");
+				+ "var i=s.getAttribute('data-lesco-section');if(i===n.lescoActive"
+				+ (syncActiveOnButton() ? "&&!e.target.closest('button,.z-button')" : "") + ")return;n.lescoActive=i;"
+				+ "zAu.send(new zk.Event(w,'" + ON_LESCO_ACTIVE + "',{i:i},{toServer:true}));},true);"
+				// loadWhenShown:
+				// 1. the boxes really on the screen (at least 120 px of them) are sent to the server when the scrolling stops (0.5 s) and every 1.5 s
+				//    if they changed; the server loads only those, so boxes passed on the way are not loaded and do not keep the server busy
+				// 2. the view is held on the box the user looks at (the first box whose top is on the screen): a box above it that loads and
+				//    gets higher would push it away (browser scroll anchoring is switched off, the page does it itself)
+				+ (!loadWhenShown() ? "" : "setTimeout(function(){if(n.lescoChk)return;n.style.overflowAnchor='none';"
+						+ "var sec=function(i){return n.querySelector('.lesco-tp-section[data-lesco-section=\"'+i+'\"]');};"
+						// anchor: the first box whose top is on the screen, else the box that fills the screen
+						+ "n.lescoSetAnc=function(){var nr=n.getBoundingClientRect(),a=null,c=null;n.querySelectorAll('.lesco-tp-section').forEach(function(b){"
+						+ "var r=b.getBoundingClientRect();if(r.height<=0)return;if(!a&&r.top>=nr.top-1&&r.top<nr.bottom)a=b;if(!c&&r.bottom>nr.top)c=b;});"
+						+ "var best=a||c;n.lescoAnc=best?best.getAttribute('data-lesco-section'):null;if(best)n.lescoAncOff=best.getBoundingClientRect().top-nr.top;};"
+						+ "n.lescoHold=function(){if(n.lescoAnc==null)return false;var b=sec(n.lescoAnc);if(!b)return false;"
+						+ "var d=b.getBoundingClientRect().top-n.getBoundingClientRect().top-n.lescoAncOff;if(Math.abs(d)>=1)n.scrollTop=n.scrollTop+d;"
+						+ "n.lescoTop=n.scrollTop;return true;};"
+						+ "if(window.ResizeObserver)new ResizeObserver(function(){if(!n.lescoDown)n.lescoHold();}).observe(n.firstElementChild||n);"
+						// 28 Dec: only the box in the middle of the screen (or a box that fits on the screen) counts; with "120 px on the screen" two
+						// boxes loaded at once (~3 s each) and the user's clicks in the box they work in waited for them
+						+ "var last='';var chk=function(){if(!document.body.contains(n)){clearInterval(n.lescoIv);return;}var nr=n.getBoundingClientRect(),v=[],pend=false;"
+						+ "var mid=(nr.top+nr.bottom)/2;n.querySelectorAll('.lesco-tp-section').forEach(function(b){var r=b.getBoundingClientRect();"
+						+ "if(r.height>0&&((r.top<=mid&&r.bottom>mid)||(r.top>=nr.top&&r.bottom<=nr.bottom))){v.push(b.getAttribute('data-lesco-section'));"
+						+ "if(b.querySelector('.lesco-tp-wait'))pend=true;}});"
+						// 28 Dec: a box on the screen that is still not loaded is asked for again every 1.5 s (a lost request no longer leaves it empty)
+						+ "var s=v.join(',');if(s===last&&!pend)return;last=s;zAu.send(new zk.Event(w,'" + ON_LESCO_VISIBLE + "',{v:s},{toServer:true}));};"
+						+ "n.lescoChk=chk;n.addEventListener('scroll',function(){clearTimeout(n.lescoSt);n.lescoSt=setTimeout(chk,500);},{passive:true});"
+						+ "n.lescoIv=setInterval(chk,1500);chk();},0);"));
+		if (loadWhenShown()) {
+			scroll.addEventListener(ON_LESCO_VISIBLE, e -> {
+				if (!(e.getData() instanceof Map))
+					return;
+				// the boxes on the screen now: only these are loaded; a box that left the screen before it was loaded waits again
+				java.util.Set<Integer> shown = new java.util.HashSet<>();
+				for (String part : String.valueOf(((Map<?, ?>) e.getData()).get("v")).split(",")) {
+					try {
+						shown.add(Integer.valueOf(part.trim()));
+					} catch (NumberFormatException ex) {
+						// empty list
+					}
+				}
+				boolean any = false;
+				for (Section s : sections) {
+					if (s.opened)
+						continue;
+					boolean now = shown.contains(s.index);
+					if (now && !s.wanted)
+						s.wantedAt = ++wantSeq;
+					s.wanted = now;
+					any |= now;
+				}
+				if (any)
+					restartTimer();
+			});
+		}
 		scroll.addEventListener(ON_LESCO_ACTIVE, e -> {
 			if (e.getData() instanceof Map) {
 				int i = Integer.parseInt(String.valueOf(((Map<?, ?>) e.getData()).get("i")));
-				if (i >= 0 && i < sections.size())
-					activate(sections.get(i));
+				if (i >= 0 && i < sections.size()) {
+					Section s = sections.get(i);
+					activate(s);
+					if (loadWhenShown() && !s.opened) { // a click in a box not loaded yet: that box loads next
+						s.wanted = true;
+						s.wantedAt = ++wantSeq;
+						restartTimer();
+					}
+				}
 			}
 		});
 
@@ -374,6 +513,19 @@ public abstract class LescoTestingPage extends ADForm {
 		timer.setRepeats(true);
 		timer.addEventListener(Events.ON_TIMER, e -> onTimer());
 		appendChild(timer);
+	}
+
+	/**
+	 * loadWhenShown (CU) only: a box is wanted. The timer is started again even when the server thinks it is running: 28 Dec the browser's timer
+	 * had stopped while the server still had it running, so a box on the screen never loaded until F5. stop + start in one request sends
+	 * "running" to the browser again.
+	 */
+	private void restartTimer() {
+		if (timer == null)
+			return;
+		if (timer.isRunning())
+			timer.stop();
+		timer.start();
 	}
 
 	/** finishes the view of the windows opened before, then opens the next one; stops when all is done */
@@ -385,12 +537,27 @@ public abstract class LescoTestingPage extends ADForm {
 				waiting |= s.checks > 0;
 			}
 		}
+		// loadWhenShown: a box that is still being finished (e.g. just filled by a button) comes first; the next window (about 3 s) waits
+		if (loadWhenShown() && waiting) {
+			keepAtTop();
+			return;
+		}
+		// default: the first box not opened yet; loadWhenShown: box 1 first, then the box asked for last (the one the user looks at now)
+		Section next = null;
 		for (Section s : sections) {
-			if (!s.opened) {
-				open(s, startQuery(s), null);
-				keepAtTop();
-				return;
+			if (s.opened)
+				continue;
+			if (!loadWhenShown() || s.index == 0) {
+				next = s;
+				break;
 			}
+			if (s.wanted && (next == null || s.wantedAt > next.wantedAt))
+				next = s;
+		}
+		if (next != null) {
+			open(next, startQuery(next), null);
+			keepAtTop();
+			return;
 		}
 		keepAtTop();
 		if (!waiting) {
@@ -585,8 +752,10 @@ public abstract class LescoTestingPage extends ADForm {
 	/** the status line is not shown, so the messages of the active box pop up (not while the boxes are opened) */
 	private void popupMessages(boolean on) {
 		for (Section s : sections) {
-			if (s.window != null && s.window.getADWindowContent().getStatusBar() != null)
+			if (s.window != null && s.window.getADWindowContent().getStatusBar() != null) {
 				s.window.getADWindowContent().getStatusBar().setLescoAlwaysPopup(on && s == active);
+				s.window.getADWindowContent().getStatusBar().setLescoNoRefreshPopup(noRefreshPopup());
+			}
 		}
 	}
 
@@ -608,7 +777,7 @@ public abstract class LescoTestingPage extends ADForm {
 		Clients.evalJavaScript("(function(){var n0=document.getElementById('" + scroll.getUuid() + "');if(n0){n0.lescoTouched=true;n0.lescoGoTo=1;"
 				+ "n0.lescoActive='" + s.index + "';}var f=function(){var n=document.getElementById('" + scroll.getUuid() + "'),b=document.getElementById('"
 				+ s.box.getUuid() + "');if(!n||!b)return;var t=Math.max(0,Math.round(n.scrollTop+b.getBoundingClientRect().top-n.getBoundingClientRect().top"
-				+ "-(n.querySelector('.lesco-tp-bar')||{offsetHeight:0}).offsetHeight-6));n.lescoTop=t;n.scrollTop=t;};"
+				+ "-(n.querySelector('.lesco-tp-bar')||{offsetHeight:0}).offsetHeight-6));n.lescoTop=t;n.scrollTop=t;if(n.lescoSetAnc)n.lescoSetAnc();};"
 				+ "setTimeout(f,200);setTimeout(f,1500);})();");
 	}
 
@@ -616,6 +785,21 @@ public abstract class LescoTestingPage extends ADForm {
 		for (Section s : sections) {
 			if (s.windowId == windowId)
 				return s;
+		}
+		return null;
+	}
+
+	/** the testing page that is shown in the browser tab of the current request (its desktop tab is the selected one), null = none */
+	private static LescoTestingPage shownPage() {
+		org.zkoss.zk.ui.Execution exec = org.zkoss.zk.ui.Executions.getCurrent();
+		org.zkoss.zk.ui.Desktop desktop = exec == null ? null : exec.getDesktop();
+		if (desktop == null)
+			return null;
+		synchronized (PAGES) {
+			for (LescoTestingPage p : PAGES) {
+				if (p.getDesktop() == desktop && p.active != null && LayoutUtils.isReallyVisible(p))
+					return p;
+			}
 		}
 		return null;
 	}
@@ -632,11 +816,19 @@ public abstract class LescoTestingPage extends ADForm {
 	 */
 	public static boolean openInPage(int callerWindowNo, int windowId, MQuery query, Callback<ADWindow> callback) {
 		EmbeddedWindow caller = embedded(callerWindowNo);
-		Section target = caller == null ? null : caller.page.target(caller.section, windowId);
+		LescoTestingPage callerPage = caller == null ? null : caller.page;
+		Section callerSection = caller == null ? null : caller.section;
+		if (caller == null && callerWindowNo <= 0) {
+			// the button did not say where it was clicked (e.g. the Customer Updates code opens its windows without the ProcessInfo): the
+			// testing page the user is looking at, box clicked last. A testing page in a tab that is not shown is never used.
+			callerPage = shownPage();
+			callerSection = callerPage == null ? null : callerPage.active;
+		}
+		Section target = callerSection == null ? null : callerPage.target(callerSection, windowId);
 		if (target == null)
 			return false;
-		final LescoTestingPage page = caller.page;
-		final int from = caller.section.index;
+		final LescoTestingPage page = callerPage;
+		final int from = callerSection.index;
 		Callback<Boolean> open = ok -> {
 			if (!Boolean.TRUE.equals(ok))
 				return;
@@ -647,6 +839,8 @@ public abstract class LescoTestingPage extends ADForm {
 				target.titleLabel.setValue(target.title + ": " + (t == null ? "window " + windowId : t[0]));
 			}
 			target.openedBy = from;
+			page.lastOpened = target;
+			page.lastOpenedAt = System.currentTimeMillis();
 			page.open(target, query, callback);
 			page.goTo(target);
 		};
@@ -668,12 +862,21 @@ public abstract class LescoTestingPage extends ADForm {
 			return false;
 		LescoTestingPage page = window.page;
 		Section back = page.sections.get(window.section.openedBy);
+		// a Submit that also opened the next box from this one a moment ago (e.g. New Connection Application -> Connection Activation):
+		// the page stays on that next box instead of going back up
+		Section next = page.lastOpened;
+		boolean stayOnNext = next != null && next != window.section && next.openedBy == window.section.index
+				&& System.currentTimeMillis() - page.lastOpenedAt < 5000;
 		if (window.section.viewerOf >= 0) { // a viewer box becomes empty again
 			drop(window.section);
 			window.section.box.appendChild(window.section.body);
 			showEmpty(window.section);
 		} else
 			page.open(window.section, startQuery(window.section), null);
+		if (stayOnNext) {
+			page.goTo(next);
+			return true;
+		}
 		if (back != window.section && back.window != null)
 			back.window.getADWindowContent().onRefresh(true, false);
 		page.goTo(back);
@@ -744,6 +947,7 @@ public abstract class LescoTestingPage extends ADForm {
 				}
 			}
 			timer.stop();
+			PAGES.remove(LescoTestingPage.this);
 			tabPanel.getLinkedTab().close();
 			IDesktop desktop = SessionManager.getAppDesktop();
 			for (Section s : sections) {

@@ -101,6 +101,16 @@ public class StatusBar extends Panel implements EventListener<Event>
 		lescoAlwaysPopup = alwaysPopup;
 	}
 
+	/** LESCO testing page (CU): true = the "Data requeried" (GridTable.DATA_REFRESH_MESSAGE) and "Record saved" (AD_Message Saved)
+	 *  messages do not pop up; default false */
+	private boolean lescoNoRefreshPopup = false;
+
+	/** LESCO: see {@link #lescoNoRefreshPopup} */
+	public void setLescoNoRefreshPopup(boolean noRefreshPopup)
+	{
+		lescoNoRefreshPopup = noRefreshPopup;
+	}
+
 	public StatusBar()
 	{
         super();
@@ -206,7 +216,9 @@ public class StatusBar extends Panel implements EventListener<Event>
     	int duration = MSysConfig.getIntValue(MSysConfig.ZK_ERROR_MSG_LIFETIME_MILLISECONDS, 3500, Env.getAD_Client_ID(Env.getCtx()));
     	if (error) {
     		Notification.show(buildNotificationText(m_statusText), "error", findTabpanel(this), "top_left", duration, true);
-    	} else if (lescoAlwaysPopup || ClientInfo.maxWidth(ClientInfo.SMALL_WIDTH)) {
+    	} else if ((lescoAlwaysPopup || ClientInfo.maxWidth(ClientInfo.SMALL_WIDTH))
+    			&& !(lescoNoRefreshPopup && (text.trim().equals(org.compiere.util.Msg.getMsg(Env.getCtx(), org.compiere.model.GridTable.DATA_REFRESH_MESSAGE))
+    					|| text.trim().equals(org.compiere.util.Msg.getMsg(Env.getCtx(), "Saved"))))) {
     		// LESCO UI 14: in the new-tab view the status line is hidden, so normal messages pop up as well
     		Notification.show(buildNotificationText(m_statusText), "info", findTabpanel(this), "top_left", 2000, true);
     	}
