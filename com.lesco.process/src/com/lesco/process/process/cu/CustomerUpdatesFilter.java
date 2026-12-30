@@ -228,9 +228,14 @@ public class CustomerUpdatesFilter extends SvrProcess {
 			int headerId = CsSequence.nextId(SEQ_HEADER);
 			execute("delete from cuqueue_header where cuqueue_filter_id=?", recID);
 			List<Object> h = new ArrayList<>();
+			// 29 Dec 2026 (user request): Compiere's header SQL used DOCE_B_ID_REF without joining TBL_DOC_ENTITIES -> ORA-00904 whenever a
+			// Batch was chosen, so the counters stayed empty. The batch is now checked through TBL_DOC_ENTITIES (each document counted once,
+			// same bind value in the same place); without a batch the SQL is unchanged.
+			String headerWh = wh.toString().replace(" DOCE_B_ID_REF=? ",
+					" doc_id in (select doce_doc_id_ref from tbl_doc_entities where DOCE_B_ID_REF=?) ");
 			String header = headerInsert(h, headerId, recID) + " from tbl_doc_index  "
 					+ " inner join tbl_doc_types on doc_doct_id_ref = doct_id  "
-					+ " INNER JOIN TBL_DOC_STATUS ON DOC_DOCS_ID_REF = DOCS_ID  " + wh
+					+ " INNER JOIN TBL_DOC_STATUS ON DOC_DOCS_ID_REF = DOCS_ID  " + headerWh
 					+ " AND DOC_BILLCYC_ID_REF= ? "
 					+ "  and DOC_DOCT_ID_REF IN (" + HEADER_TYPES + ")  "
 					+ " AND DOC_DOCS_ID_REF IN (18,11,8,7)  AND nvl(DOC_PREAPPROVEDREFNO,0) <> '123' "
@@ -483,7 +488,7 @@ public class CustomerUpdatesFilter extends SvrProcess {
 		}
 	}
 
-	/** header counts: an SQL error leaves the header empty, as in Compiere (pbl_stc_bln_ExecuteUpdate returned false) */
+	/** header counts: an SQL error leaves the header empty (Compiere: pbl_stc_bln_ExecuteUpdate returned false); the Batch error is fixed (29 Dec) */
 	private void runHeader(String sql, List<Object> params) {
 		try {
 			DB.executeUpdateEx(sql, params.toArray(), null);

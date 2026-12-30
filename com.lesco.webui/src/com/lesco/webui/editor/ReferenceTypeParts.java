@@ -102,7 +102,16 @@ public final class ReferenceTypeParts {
 		GridField gf = new GridField(vo);
 		if (part1Items != null)
 			PART1_ITEMS.put(gf, part1Items);
+		PART_FIELDS.put(gf, Boolean.TRUE);
 		return gf;
+	}
+
+	/** all part fields made here (weakly held): they keep the Reference No rules, not the search dropdown (UI 29) */
+	private static final Map<GridField, Boolean> PART_FIELDS = Collections.synchronizedMap(new WeakHashMap<>());
+
+	/** @return true if the field is one of the 3 parts of a Reference No editor */
+	public static boolean isPart(GridField field) {
+		return field != null && PART_FIELDS.containsKey(field);
 	}
 
 	/** Dropdown items of part 1 (null = plain text box); keyed by the part-1 GridField, weakly held */

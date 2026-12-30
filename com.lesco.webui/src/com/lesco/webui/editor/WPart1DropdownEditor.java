@@ -9,8 +9,10 @@ import org.adempiere.webui.editor.IEditorConfiguration;
 import org.adempiere.webui.editor.WEditor;
 import org.adempiere.webui.event.ValueChangeEvent;
 import org.compiere.model.GridField;
+import org.zkoss.zk.ui.WrongValueException;
 import org.zkoss.zk.ui.event.Event;
 import org.zkoss.zk.ui.event.Events;
+import org.zkoss.zk.ui.event.InputEvent;
 import org.zkoss.zul.Comboitem;
 
 /**
@@ -27,7 +29,8 @@ public final class WPart1DropdownEditor extends WEditor {
 	/** One dropdown entry: key = saved text, label = shown text (both exactly as read from the DB) */
 	public record Item(String key, String label) {}
 
-	private static final String[] EVENTS = new String[] { Events.ON_SELECT };
+	/** ON_CHANGE / ON_CHANGING only act in typeable mode (see {@link #typeable(Runnable)}) */
+	private static final String[] EVENTS = new String[] { Events.ON_SELECT, Events.ON_CHANGE, Events.ON_CHANGING };
 
 	// --- no initializers on purpose (see class comment) ---
 	private Combobox combo;
@@ -36,6 +39,8 @@ public final class WPart1DropdownEditor extends WEditor {
 	private String value;                // last committed key (null = empty)
 	private Comboitem extra;             // item for a stored key that is not in the list
 	private Boolean integerValue;        // TRUE = getValue() returns the key as Integer
+	private Boolean typing;              // TRUE = the user may type; the typed text must be an entry of the list
+	private Runnable onComplete;         // typeable mode: called after a typed entry was taken (e.g. focus to the next part)
 
 	/**
 	 * For a normal Table column whose lookup key is an ID: hand the key to the model as Integer,
@@ -44,6 +49,112 @@ public final class WPart1DropdownEditor extends WEditor {
 	public WPart1DropdownEditor asIntegerValue() {
 		integerValue = Boolean.TRUE;
 		return this;
+	}
+
+	/**
+	 * UI plan A1 (29 Dec 2026): the user may type instead of picking with the mouse. The typed text is taken only when it
+	 * is an entry of the list (label, key, or the same number: "9" = "09"); otherwise the last value is put back and an
+	 * error is shown, so nothing outside the list is ever saved. While typing, an entry is taken at once when no other
+	 * entry can still be meant ("11" when there is no "110"); then onComplete runs. Default (not called) = select only.
+	 */
+	public WPart1DropdownEditor typeable(Runnable onComplete) {
+		typing = Boolean.TRUE;
+		this.onComplete = onComplete;
+		combo.setWidgetListener("onBind", null);   // no client-side readOnly
+		combo.setAutocomplete(false);               // no guessing while typing: "1" must not become "10"
+		combo.setAutodrop(false);
+		return this;
+	}
+
+	/** Normalised number text ("09" -> "9"), or null if the text is not a whole number */
+	private static String number(String s) {
+		if (s == null || !s.trim().matches("\\d{1,18}"))
+			return null;
+		return new java.math.BigInteger(s.trim()).toString();
+	}
+
+	/** The entry the typed text means (label or key, case-insensitive, or the same number), or null */
+	private Comboitem find(String text) {
+		String t = text == null ? "" : text.trim();
+		if (t.isEmpty())
+			return null;
+		String n = number(t);
+		Comboitem byNumber = null;
+		for (Comboitem ci : combo.getItems()) {
+			String label = ci.getLabel() == null ? "" : ci.getLabel().trim();
+			String key = itemKey(ci);
+			if (label.isEmpty() && key.isEmpty())
+				continue;
+			if (t.equalsIgnoreCase(label) || t.equalsIgnoreCase(key))
+				return ci;
+			if (byNumber == null && n != null && (n.equals(number(label)) || n.equals(number(key))))
+				byNumber = ci;
+		}
+		return byNumber;
+	}
+
+	/** true if the typed text can only mean one entry: it is an entry and no other entry starts with it */
+	private boolean isComplete(String text, Comboitem hit) {
+		String t = text.trim().toLowerCase();
+		for (Comboitem ci : combo.getItems()) {
+			if (ci == hit)
+				continue;
+			String label = ci.getLabel() == null ? "" : ci.getLabel().trim().toLowerCase();
+			String key = itemKey(ci).toLowerCase();
+			if ((!label.isEmpty() && label.startsWith(t)) || (!key.isEmpty() && key.startsWith(t)))
+				return false;
+		}
+		return true;
+	}
+
+	/** Selects the entry and fires the value change if the key changed */
+	private void take(Comboitem ci) {
+		combo.setSelectedItem(ci);
+		String old = value;
+		String now = selectedKey();
+		if (old == null ? now == null : old.equals(now))
+			return;
+		value = now;
+		fireValueChange(new ValueChangeEvent(this, getColumnName(), toValue(old), toValue(now)));
+	}
+
+	/**
+	 * Typeable mode, used by the Reference No paste: take the entry the text means.
+	 * @return false if the text is not an entry of the list (nothing changed)
+	 */
+	public boolean selectTyped(String text) {
+		Comboitem ci = text == null || text.isBlank() ? combo.getItemAtIndex(0) : find(text);
+		if (ci == null)
+			return false;
+		take(ci);
+		return true;
+	}
+
+	private void onTyped(Event event, boolean finished) {
+		String text = event instanceof InputEvent ie ? ie.getValue() : combo.getValue();
+		text = text == null ? "" : text.trim();
+		if (text.isEmpty()) {
+			if (finished)
+				take(combo.getItemAtIndex(0));           // cleared -> empty entry
+			return;
+		}
+		Comboitem hit = find(text);
+		if (hit != null) {
+			if (finished || isComplete(text, hit)) {
+				boolean same = hit == combo.getSelectedItem() && value != null && value.equals(itemKey(hit));
+				take(hit);
+				if (!finished && !same && onComplete != null)
+					onComplete.run();
+			}
+			return;
+		}
+		if (finished) {                                   // not in the list: put the last value back
+			setValue(value);
+			LescoEnterKey.markRejected();                // B1: this Enter must not run Details
+			String name = getGridField() == null ? "" : getGridField().getHeader();
+			throw new WrongValueException(combo, "\"" + text + "\" is not in the " + (name == null ? "" : name)
+					+ " list. Old value kept.");
+		}
 	}
 
 	private Object toValue(String key) {
@@ -137,7 +248,14 @@ public final class WPart1DropdownEditor extends WEditor {
 
 	@Override
 	public void onEvent(Event event) throws Exception {
-		if (combo == null || !Events.ON_SELECT.equals(event.getName()))
+		if (combo == null)
+			return;
+		if (Events.ON_CHANGE.equals(event.getName()) || Events.ON_CHANGING.equals(event.getName())) {
+			if (Boolean.TRUE.equals(typing) && isReadWrite())
+				onTyped(event, Events.ON_CHANGE.equals(event.getName()));
+			return;
+		}
+		if (!Events.ON_SELECT.equals(event.getName()))
 			return;
 		String old = value;
 		String now = selectedKey();

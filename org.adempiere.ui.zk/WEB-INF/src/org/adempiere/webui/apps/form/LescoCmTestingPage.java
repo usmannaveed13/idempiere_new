@@ -8,6 +8,18 @@ public class LescoCmTestingPage extends LescoTestingPage {
 
 	private static final long serialVersionUID = 6110958377263920418L;
 
+	/** 29 Dec (user): same dropdown speed fix as the CU page (FIX 12): closed dropdowns are not re-measured after every server response */
+	@Override
+	protected boolean fastCombos() {
+		return true;
+	}
+
+	/** 29 Dec (user): like the CU page (FIX 8/9): no "Data requeried" / "Record saved" popup */
+	@Override
+	protected boolean noRefreshPopup() {
+		return true;
+	}
+
 	@Override
 	protected void define() {
 		part("Part A: main work, from filter to finalize");

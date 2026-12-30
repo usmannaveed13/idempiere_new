@@ -6,6 +6,7 @@ import java.util.logging.Level;
 import org.adempiere.webui.editor.IEditorConfiguration;
 import org.adempiere.webui.editor.WEditor;
 import org.adempiere.webui.editor.WStringEditor;
+import org.adempiere.webui.editor.WTableDirEditor;
 import org.adempiere.webui.factory.IEditorFactory;
 import org.compiere.model.GridField;
 import org.compiere.model.GridTab;
@@ -13,6 +14,9 @@ import org.compiere.util.CLogger;
 import org.compiere.util.DisplayType;
 
 import com.lesco.displaytype.LescoDisplayTypeFactory;
+import com.lesco.webui.editor.LescoEnterKey;
+import com.lesco.webui.editor.LescoSearchDropdown;
+import com.lesco.webui.editor.LescoTrimStringEditor;
 import com.lesco.webui.editor.ReferenceTypeParts;
 import com.lesco.webui.editor.WBillInstalmentSubmitEditor;
 import com.lesco.webui.editor.WPart1DropdownEditor;
@@ -39,6 +43,16 @@ public class LescoEditorFactory implements IEditorFactory {
 				|| (f.getAD_Window_ID() == WINDOW_CS_FQUEUE && COLUMN_FQUEUE_BATCH.equalsIgnoreCase(f.getColumnName()));
 	}
 
+	/** UI plan B1: Enter in Customer ID / Reference No / queue Batch runs Details / Filter (only those fields, see LescoEnterKey) */
+	private static <T extends WEditor> T withEnter(T editor, boolean tableEditor) {
+		try {
+			LescoEnterKey.install(editor, tableEditor);
+		} catch (Exception e) {
+			log.log(Level.WARNING, "Enter key not added for " + editor.getColumnName(), e);
+		}
+		return editor;
+	}
+
 	@Override
 	public WEditor getEditor(GridTab gridTab, GridField gridField, boolean tableEditor) {
 		return getEditor(gridTab, gridField, tableEditor, null);
@@ -55,19 +69,32 @@ public class LescoEditorFactory implements IEditorFactory {
 		if (gridField != null && isBatchFilter(gridField)) {
 			List<WPart1DropdownEditor.Item> items = ReferenceTypeParts.rawTableItems(gridField);
 			return items == null ? null
-					: new WPart1DropdownEditor(gridField, items, tableEditor, editorConfiguration).asIntegerValue();
+					: withEnter(new WPart1DropdownEditor(gridField, items, tableEditor, editorConfiguration).asIntegerValue(), tableEditor);
 		}
 		// LESCO text display types NumString (Cell, Phone, Fax, NTN, GST No.) and UnsignedNumNew (Load, readings): iDempiere's default
 		// factory does not know them and gives the read-only WUnknownEditor, so such fields could not be typed into in child tabs
 		if (gridField != null && (gridField.getDisplayType() == LescoDisplayTypeFactory.NUM_STRING
 				|| gridField.getDisplayType() == LescoDisplayTypeFactory.UNSIGNED_NUM_NEW))
-			return new WStringEditor(gridField, tableEditor, editorConfiguration);
+			return withEnter(LescoTrimStringEditor.accepts(gridField, tableEditor)   // UI 32: Customer ID without edge spaces
+					? new LescoTrimStringEditor(gridField, tableEditor, editorConfiguration)
+					: new WStringEditor(gridField, tableEditor, editorConfiguration), tableEditor);
+		// UI plan A2 (UI 29): Table / Table Direct / List fields of a form: iDempiere's own dropdown + search while typing
+		if (LescoSearchDropdown.accepts(gridField, tableEditor)) {
+			try {
+				WTableDirEditor editor = new WTableDirEditor(gridField, tableEditor, editorConfiguration);
+				LescoSearchDropdown.install(editor);
+				return withEnter(editor, tableEditor);
+			} catch (Exception e) {
+				log.log(Level.WARNING, "Search dropdown failed for " + gridField.getColumnName() + " - standard editor", e);
+				return null;
+			}
+		}
 		if (gridField == null || gridField.getDisplayType() != LescoDisplayTypeFactory.REFERENCE_TYPE)
 			return null;
 		try {
 			List<GridField> parts = ReferenceTypeParts.resolve(gridField);
 			if (parts != null)
-				return new WReferenceTypeEditor(gridField, parts, tableEditor, editorConfiguration);
+				return withEnter(new WReferenceTypeEditor(gridField, parts, tableEditor, editorConfiguration), tableEditor);
 		} catch (Exception e) {
 			log.log(Level.WARNING, "ReferenceType editor failed for " + gridField.getColumnName()
 					+ " - falling back to text editor", e);
