@@ -122,7 +122,178 @@ public abstract class LescoTestingPage extends ADForm {
 			+ ".lesco-tp-cv .consolidated-custom-table tr:first-child>td{border:1px solid #c3cedb !important;padding:4px 6px !important;}"
 			+ ".lesco-tp-cv .consolidated-custom-table tr:first-child>td .z-label{font-size:11.5px;font-weight:600;color:#22303f;line-height:1.25;}"
 			+ ".lesco-tp-cv .consolidated-custom-table tr:not(:first-child)>td .z-label{font-size:11.5px;}"
+			// ===== new box layout (UI plan, Sir 1 Jan 2027), only in a box with the class lesco-nl (see newLayout) =====
+			// icon "show / hide all boxes" in the title line of the box
+			// (same icon as IDEA_C_REVISED.html: white arrows out = show all, arrows in = hide all; the arrows are an SVG picture)
+			+ ".lesco-tp-head .z-button.lesco-nl-all{background-color:transparent !important;border:1px solid rgba(255,255,255,.6) !important;"
+			+ "border-radius:6px !important;width:34px !important;height:26px !important;min-width:0 !important;min-height:0 !important;"
+			+ "padding:0 !important;box-shadow:none !important;cursor:pointer;background-repeat:no-repeat !important;"
+			+ "background-position:center !important;background-size:16px 16px !important;"
+			+ "background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' "
+			+ "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4-4 4 4M4 10l4 4 4-4'/%3E%3C/svg%3E\") !important;}"
+			+ ".lesco-tp-head .z-button.lesco-nl-all.lesco-nl-all-open{"
+			+ "background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' "
+			+ "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2l4 4 4-4M4 14l4-4 4 4'/%3E%3C/svg%3E\") !important;}"
+			+ ".lesco-tp-head .z-button.lesco-nl-all:hover{background-color:rgba(255,255,255,.15) !important;}"
+			+ LescoTestingPage.NL_CSS
 			+ "@media (max-width:800px){.lesco-tp-cv .consolidated-3col-grid{grid-template-columns:minmax(0,1fr) !important;}.lesco-tp-row{grid-template-columns:minmax(0,1fr);}}";
+
+	/**
+	 * CSS of the new box layout in a testing page (part of {@link #CSS}); {@link #REAL_CSS} is the same for a normal window (scope lesco-nlw
+	 * instead of the testing page's classes)
+	 */
+	private static final String NL_CSS =
+			// the tab box of a form with named boxes holds only these boxes (no frame, no title of its own)
+			".lesco-tp-cv .consolidated-3col-grid.lesco-nl-host{display:flex !important;flex-direction:column !important;gap:10px !important;"
+			+ "border:none !important;padding:0 !important;margin:12px 0 4px !important;background:transparent !important;}"
+			+ ".lesco-tp-cv .lesco-nl-host>.lesco-cv-section-title{display:none !important;}"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-3col-grid.lesco-nl-empty{display:none !important;}" // a tab without a field to show
+			// a named box: title line (click = open / close), body with the fields (label above the box) or the table
+			+ ".lesco-tp-cv .lesco-nl-grp{border:1px solid #9fb2c8;border-radius:6px;overflow:hidden;background:#fff;box-sizing:border-box;}"
+			+ ".lesco-tp-cv .lesco-cv-layout>.z-vlayout-inner>.lesco-nl-grp{margin:12px 0 4px;}"
+			+ ".lesco-tp-cv .lesco-nl-ghead{background:#e4e9f0;padding:6px 12px;display:flex;align-items:center;gap:10px;}"
+			+ ".lesco-tp-cv .lesco-nl-grp:not(.lesco-nl-closed)>.lesco-nl-ghead{border-bottom:1px solid #cfd5de;}"
+			+ ".lesco-tp-cv .lesco-nl-ghead .z-label.lesco-nl-gtitle{font-weight:600;font-size:13px;color:#1f3b5c;}"
+			+ ".lesco-tp-cv .lesco-nl-click{cursor:pointer;user-select:none;}.lesco-tp-cv .lesco-nl-click:hover{background:#d8e0ea;}"
+			+ ".lesco-tp-cv .lesco-nl-click>.lesco-nl-gtitle::before{content:'\\25BE';display:inline-block;width:15px;}"
+			+ ".lesco-tp-cv .lesco-nl-closed>.lesco-nl-click>.lesco-nl-gtitle::before{content:'\\25B8';}"
+			+ ".lesco-tp-cv .lesco-nl-ghead .z-label.lesco-nl-peek{font-size:12.5px;color:#4f596a;}"
+			+ ".lesco-tp-cv .lesco-nl-grp:not(.lesco-nl-closed) .lesco-nl-peek{display:none;}"
+			+ ".lesco-tp-cv .lesco-nl-ghead .z-label.lesco-nl-hint{margin-left:auto;font-size:11.5px;color:#4f596a;}"
+			+ ".lesco-tp-cv .lesco-nl-grp.lesco-nl-closed>.lesco-nl-gbody{display:none !important;}"
+			+ ".lesco-tp-cv .lesco-nl-gbody{padding:10px 12px;box-sizing:border-box;}"
+			// fields: label above the box; wide fields take two places
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap{margin:0 !important;padding:0 !important;gap:3px !important;min-width:0;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap.lesco-nl-wide{grid-column:span 2 !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap>:first-child:not(:only-child){flex:none !important;max-width:none !important;"
+			+ "text-align:left !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap>:first-child .z-label{font-size:11.5px !important;font-weight:600;color:#3d4655 !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap>:last-child:not(:first-child){flex:none !important;width:100% !important;"
+			+ "max-width:none !important;}"
+			// the table in its box: no second frame
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody>.lesco-nl-tbl{border:none !important;margin:0 !important;padding:0 !important;width:100% !important;"
+			+ "min-height:0 !important;}"
+			// round corners of the field boxes of the box (inputs; a dropdown / date box keeps its button joined on the right)
+			+ ".lesco-nl .lesco-tp-cv input.z-textbox,.lesco-nl .lesco-tp-cv textarea.z-textbox,.lesco-nl .lesco-tp-cv .z-decimalbox,"
+			+ ".lesco-nl .lesco-tp-cv .z-intbox,.lesco-nl .lesco-tp-cv .z-longbox{border-radius:6px !important;}"
+			+ ".lesco-nl .lesco-tp-cv .z-combobox-input,.lesco-nl .lesco-tp-cv .z-datebox-input{border-radius:6px 0 0 6px !important;}"
+			+ ".lesco-nl .lesco-tp-cv .z-combobox-button,.lesco-nl .lesco-tp-cv .z-datebox-button{border-radius:0 6px 6px 0 !important;}"
+			// colours of the field boxes as in IDEA_C_REVISED.html (user, 1 Jan 2027): a box to type in = white with a grey-blue
+			// border; a read-only box = light grey #eaeaea with a lighter border and black text (not faded)
+			+ ".lesco-nl .lesco-tp-cv .consolidated-field-wrap :is(input.z-textbox,textarea.z-textbox,input.z-decimalbox,input.z-intbox,"
+			+ "input.z-longbox,input.z-numberbox,.z-combobox-input,.z-datebox-input,.z-combobox-button,.z-datebox-button)"
+			+ "{border:1px solid #aab3c0 !important;background:#fff !important;color:#111 !important;font-size:12.5px !important;}"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-field-wrap :is(input,textarea):is([readonly],[disabled]),"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-field-wrap :is(.z-combobox-readonly,.z-combobox-disabled,.z-datebox-readonly,"
+			+ ".z-datebox-disabled) :is(.z-combobox-input,.z-datebox-input,.z-combobox-button,.z-datebox-button)"
+			+ "{border-color:#c3c9d2 !important;background:#eaeaea !important;color:#111 !important;-webkit-text-fill-color:#111;opacity:1 !important;}"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-field-wrap :is(.z-combobox-input,.z-datebox-input){border-right:none !important;}"
+			// in the named boxes (Customer, Connection and Tariff, Billing) every field box is grey as in the design, also one that can
+			// be typed in (look only: typing still works); Find Customer stays white
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-gbody .consolidated-field-wrap :is(input.z-textbox,textarea.z-textbox,input.z-decimalbox,"
+			+ "input.z-intbox,input.z-longbox,input.z-numberbox,.z-combobox-input,.z-datebox-input,.z-combobox-button,.z-datebox-button)"
+			+ "{border-color:#c3c9d2 !important;background:#eaeaea !important;color:#111 !important;-webkit-text-fill-color:#111;opacity:1 !important;}"
+			// a tab in one line (Find Customer): fields and buttons side by side, as in the design
+			+ ".lesco-nl .lesco-tp-cv .consolidated-3col-grid.lesco-nl-line{display:flex !important;flex-wrap:wrap !important;align-items:center !important;"
+			+ "gap:10px 18px !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-line>.consolidated-field-wrap{flex:0 0 auto !important;width:auto !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-line>.consolidated-field-wrap>:first-child:not(:only-child){flex:0 0 auto !important;max-width:none !important;"
+			+ "text-align:left !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-line>.consolidated-field-wrap>:last-child:not(:first-child){flex:0 0 auto !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-line>.consolidated-field-wrap input.z-textbox{width:150px !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-nl-line>.consolidated-button-row{order:0 !important;margin:0 !important;flex:0 0 auto !important;}"
+			// the buttons tab stays at the bottom of the screen while the user scrolls through the box (sticky inside the window layout)
+			+ ".lesco-nl .lesco-tp-cv .lesco-cv-layout>.z-vlayout-inner>*:has(.lesco-nl-bar),"
+			+ ".lesco-nl .lesco-tp-cv .lesco-cv-layout>.z-vlayout-inner:not([style*='display: contents']):has(.lesco-nl-bar)"
+			+ "{position:sticky !important;bottom:0 !important;z-index:6 !important;}"
+			+ ".lesco-nl .lesco-tp-cv .lesco-cv-layout>.z-vlayout-inner>*:has(.lesco-nl-bar) *:has(.lesco-nl-bar){overflow:visible !important;}"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-3col-grid.lesco-nl-bar{background:#f3f5f8 !important;border-top:2px solid #1d5fa6 !important;"
+			+ "box-shadow:0 -4px 10px rgba(20,30,50,.12);margin-bottom:0 !important;}"
+			+ ".lesco-nl .lesco-tp-cv .consolidated-3col-grid.lesco-nl-bar>.lesco-cv-section-title{background:#f3f5f8 !important;}"
+			+ "@media (max-width:900px){.lesco-nl .lesco-tp-cv .lesco-nl-gbody.lesco-nl-fields{grid-template-columns:repeat(3,minmax(0,1fr)) !important;}}";
+
+	/** an SVG picture of the "show / hide all boxes" arrows in colour c (out = show all, in = hide all), for a CSS background-image */
+	private static String arrows(String c, boolean in) {
+		return "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='" + c + "' "
+				+ "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='"
+				+ (in ? "M4 2l4 4 4-4M4 14l4-4 4 4" : "M4 6l4-4 4 4M4 10l4 4 4-4") + "'/%3E%3C/svg%3E\")";
+	}
+
+	/**
+	 * CSS of the new layout in a normal window (class lesco-nlw on the window, see realWindowStyle): the rules of the testing page for the
+	 * boxes, then what differs in a normal window (12px side margins like its other sections, the icon in the toolbar)
+	 */
+	private static final String REAL_CSS = NL_CSS.replace(".lesco-nl .lesco-tp-cv", ".lesco-nlw").replace(".lesco-tp-cv", ".lesco-nlw")
+			+ ".lesco-nlw .consolidated-3col-grid.lesco-nl-host{margin:6px 12px !important;box-shadow:none !important;}"
+			+ ".lesco-nlw .lesco-cv-layout>.z-vlayout-inner>.lesco-nl-grp{margin:6px 12px !important;flex:1 1 calc(100% - 24px) !important;"
+			+ "max-width:calc(100% - 24px) !important;}"
+			+ ".lesco-nlw .consolidated-3col-grid.lesco-nl-bar{margin:6px 12px 0 !important;}"
+			// toolbar icon "show / hide all boxes": same arrows as the design, dark on the light toolbar
+			+ ".z-toolbarbutton.lesco-nlw-all{width:30px !important;min-width:30px;height:26px;background-repeat:no-repeat !important;"
+			+ "background-position:center !important;background-size:16px 16px !important;background-image:" + arrows("%231f3b5c", false)
+			+ " !important;}"
+			+ ".z-toolbarbutton.lesco-nlw-all.lesco-nl-all-open{background-image:" + arrows("%231f3b5c", true) + " !important;}"
+			+ LescoTestingPage.COMPACT_CSS;
+
+	/**
+	 * compact look approved by Sir 1 Jan 2027 (new_ui\cs_panel_layout\COMPACT_DEMO.html, changes 1-7; 8 "8 in a row" was off): only in a
+	 * normal window whose layout says compact() (class lesco-nlw-compact next to lesco-nlw, see realWindowStyle)
+	 */
+	private static final String COMPACT_CSS =
+			// 1 labels 10px, 1px above their field box
+			".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .consolidated-field-wrap{gap:1px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .consolidated-field-wrap>:first-child .z-label{font-size:10px !important;line-height:1.2 !important;}"
+			// 2 field boxes 24px high, values 12.5px (also Find Customer, its labels with the value size as in the demo)
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-field-wrap :is(input.z-textbox,input.z-decimalbox,input.z-intbox,input.z-longbox,"
+			+ "input.z-numberbox,.z-combobox-input,.z-datebox-input){height:24px !important;min-height:0 !important;font-size:12.5px !important;"
+			+ "padding-top:0 !important;padding-bottom:0 !important;line-height:22px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-field-wrap :is(.z-combobox-button,.z-datebox-button){height:24px !important;"
+			+ "min-height:0 !important;line-height:22px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-field-wrap textarea.z-textbox{font-size:12.5px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-line .consolidated-field-wrap>:first-child .z-label{font-size:12.5px !important;}"
+			// 3 less space between the fields
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody.lesco-nl-fields{gap:5px 10px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-3col-grid.lesco-nl-line{gap:6px 14px !important;}"
+			// 4 less padding in the boxes, lower title line, less space between the boxes
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody{padding:6px 10px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-ghead{padding:4px 10px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-ghead .z-label.lesco-nl-gtitle{font-size:13px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-3col-grid.lesco-nl-host{gap:6px !important;margin:3px 12px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-cv-layout>.z-vlayout-inner>.lesco-nl-grp{margin:3px 12px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-3col-grid.lesco-nl-line{padding:7px 10px !important;margin-top:4px !important;"
+			+ "margin-bottom:4px !important;}"
+			// 5 no "click to open / close" text (the title shows it on mouse-over)
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-ghead .z-label.lesco-nl-hint{display:none !important;}"
+			// 6 smaller buttons: Details, Reset and the buttons at the bottom
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-button-row .z-button{height:26px !important;min-height:0 !important;font-size:12.5px !important;"
+			+ "padding:0 10px !important;line-height:24px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-button-row{gap:6px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .consolidated-3col-grid.lesco-nl-bar{padding:6px 10px !important;}"
+			// 7 lower rows in the Meters table
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-tbl .consolidated-custom-table td{padding:3px 6px !important;}"
+			// user 1 Jan (screenshot vs the demo), mismatch 1: the bottom line of Reference No boxes 1 and 2 (Batch, OU dropdowns) was cut.
+			// The round border now sits on the outer dropdown frame (24px); the arrow keeps its look with a line on its left side.
+			// The calculator of box 3 and the arrows stay as they are (user: "dropdown sign is fine ... only lower line is vanish")
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-line .lesco-reftype .z-combobox{display:inline-flex !important;align-items:stretch !important;"
+			+ "border:1px solid #aab3c0 !important;border-radius:6px !important;background:#fff !important;overflow:hidden !important;"
+			+ "height:24px !important;box-sizing:border-box !important;vertical-align:middle !important;}"
+			// (the bottom line of boxes 1 and 2 was cut: the border now sits on the outer dropdown frame, nothing around it clips)
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-line .lesco-reftype :is(.editor-box,.z-hlayout,.z-hlayout-inner,.z-div){overflow:visible !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-line .lesco-reftype .z-combobox-input{border:none !important;border-radius:0 !important;"
+			+ "height:22px !important;line-height:22px !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-line .lesco-reftype .z-combobox-button{border:none !important;"
+			+ "border-left:1px solid #aab3c0 !important;border-radius:0 !important;height:22px !important;line-height:22px !important;}"
+			// mismatch 2: Status (a read-only dropdown with a zoom label) looks like the other boxes: label not underlined (a click on it still
+			// zooms), no dropdown shape in the named boxes (read only there): one grey round box over the full width
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .idempiere-zoomable-label{text-decoration:none !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .consolidated-field-wrap :is(.z-combobox-button,.z-datebox-button){display:none !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .consolidated-field-wrap :is(.z-combobox,.z-datebox){width:100% !important;display:flex !important;}"
+			+ ".lesco-nlw.lesco-nlw-compact .lesco-nl-gbody .consolidated-field-wrap :is(.z-combobox-input,.z-datebox-input){width:100% !important;"
+			+ "border-radius:6px !important;border:1px solid #c3c9d2 !important;background:#eaeaea !important;color:#111 !important;"
+			+ "-webkit-text-fill-color:#111;opacity:1 !important;}";
+
+	/** AD_SysConfig switch of the compact look of a normal window with compact(): N = the look before it (no row = Y) */
+	private static final String COMPACT_SWITCH = "LESCO_UI_CS_PANEL_COMPACT";
 
 	/** a div with its own ids: every window has a component with the id "breadCrumb" */
 	private static class SpaceDiv extends Div implements IdSpace {
@@ -148,6 +319,8 @@ public abstract class LescoTestingPage extends ADForm {
 		String emptyText;
 		boolean wanted; // loadWhenShown(): the box came near the screen, its window may be loaded now
 		long wantedAt; // order of the wish: the box asked for last (the one on the screen now) is loaded first
+		Div head; // title line of the box
+		final LayoutHost host = new LayoutHost(); // new layout: icon "show / hide all boxes" (title line) + the boxes of the window shown now
 	}
 
 	/** a real window in a box; it is registered in the desktop like every window */
@@ -349,6 +522,7 @@ public abstract class LescoTestingPage extends ADForm {
 		s.box.setClientAttribute("data-lesco-section", String.valueOf(s.index));
 		Div head = new Div();
 		head.setSclass("lesco-tp-head");
+		s.head = head;
 		Label no = new Label(String.valueOf(s.index + 1));
 		no.setSclass("lesco-tp-no");
 		head.appendChild(no);
@@ -419,6 +593,7 @@ public abstract class LescoTestingPage extends ADForm {
 		scroll.appendChild(content);
 		content.appendChild(bar);
 		define();
+		attachNewLayouts();
 		activate(sections.get(0));
 		PAGES.add(this);
 
@@ -635,6 +810,8 @@ public abstract class LescoTestingPage extends ADForm {
 
 	private static void drop(Section s) {
 		s.checks = 0;
+		s.host.groups.clear(); // new layout: the boxes of the old window go with it (the new window starts with its boxes closed)
+		s.host.sync();
 		s.north.getChildren().clear();
 		s.north.removeAttribute(ADWindow.AD_WINDOW_ATTRIBUTE_KEY);
 		s.body.detach();
@@ -881,6 +1058,607 @@ public abstract class LescoTestingPage extends ADForm {
 			back.window.getADWindowContent().onRefresh(true, false);
 		page.goTo(back);
 		return true;
+	}
+
+	// ===== UI plan, approved by Sir 1 Jan 2027 (D:\lesco_fixes\new_ui\cs_panel_layout\IDEA_C_REVISED.html): new box layout =====
+	// Only the LOOK changes: the same field and button components of the real window are moved into named boxes (as Consolidated View
+	// already moves them), so every callout, display logic, button and process works as before. A closed box only hides its fields.
+
+	/** AD_SysConfig switch of the new box layout: N = the old look of the box (no row = Y) */
+	private static final String NEW_LAYOUT_SWITCH = "LESCO_UI_CS_NEW_LAYOUT";
+
+	/**
+	 * New box layout for the window of a box, defined in {@link #define()} right after the window, e.g. box 1 of the CS page: the fields of a
+	 * tab in named boxes (label above the box, several per row), a table in a box that opens / closes, and a tab whose buttons stay at the
+	 * bottom of the screen. Switched off by {@link #NEW_LAYOUT_SWITCH}: then nothing of it is used.
+	 * @return the layout to fill (never null)
+	 */
+	protected NewLayout newLayout(int windowId) {
+		NewLayout l = new NewLayout(windowId);
+		if (org.compiere.model.MSysConfig.getBooleanValue(NEW_LAYOUT_SWITCH, true, Env.getAD_Client_ID(Env.getCtx())))
+			layouts.put(windowId, l); // switched off: not kept, every box keeps the old look
+		return l;
+	}
+
+	/** new layout of every window of the page, by AD_Window_ID (also windows shown only in a viewer box, e.g. CP-52 (view)) */
+	private final Map<Integer, NewLayout> layouts = new HashMap<>();
+
+	/**
+	 * after define(): a box whose window has a new layout, and every viewer box once the page has any new layout (it can show such a window),
+	 * gets the look of the new layout and the "show / hide all boxes" icon
+	 */
+	private void attachNewLayouts() {
+		if (layouts.isEmpty())
+			return;
+		for (Section s : sections) {
+			if (s.viewerOf >= 0 || layouts.containsKey(s.windowId))
+				attachNewLayout(s);
+		}
+	}
+
+	private static void attachNewLayout(Section s) {
+		LayoutUtils.addSclass("lesco-nl", s.box);
+		Button all = new Button();
+		all.setSclass("lesco-nl-all");
+		s.host.allButton = all;
+		s.host.sync();
+		all.addEventListener(Events.ON_CLICK, e -> s.host.toggleAll());
+		s.head.appendChild(all);
+	}
+
+	/**
+	 * the boxes that open / close of one window and its "show / hide all boxes" icon: a box of a testing page (icon in its title line) or a
+	 * normal window (icon in the window toolbar, see ADWindowToolbar)
+	 */
+	static final class LayoutHost {
+		HtmlBasedComponent allButton;
+		final List<GroupBox> groups = new ArrayList<>();
+
+		/** the icon: opens all boxes if one is closed, else closes all */
+		void toggleAll() {
+			boolean anyClosed = false;
+			for (GroupBox g : groups)
+				anyClosed |= g.spec.collapsible && !g.open;
+			for (GroupBox g : groups) {
+				if (g.spec.collapsible)
+					g.setOpen(anyClosed);
+			}
+			sync();
+		}
+
+		/**
+		 * icon of the "show / hide all boxes" button, as in IDEA_C_REVISED.html (drawn by the CSS): arrows out = show all (some box is
+		 * closed), arrows in = hide all
+		 */
+		void sync() {
+			if (allButton == null)
+				return;
+			boolean allOpen = false;
+			for (GroupBox g : groups) {
+				if (g.spec.collapsible) {
+					allOpen = g.open;
+					if (!g.open)
+						break;
+				}
+			}
+			if (allOpen)
+				LayoutUtils.addSclass("lesco-nl-all-open", allButton);
+			else
+				LayoutUtils.removeSclass("lesco-nl-all-open", allButton);
+			allButton.setTooltiptext(allOpen ? "Hide all boxes" : "Show all boxes");
+		}
+	}
+
+	/** one named box of the new layout: fields of a form tab, or the table of a tab */
+	public static final class LayoutGroup {
+		final int tabNo;
+		final String title;
+		final boolean collapsible; // false = always open (e.g. Customer); true = closed at the start, a click on the title opens it
+		final String[] peek; // shown in the title of a closed box: pairs text, column ("" text = value only); table: {one, many}
+		final boolean table; // true = the box holds the table of the tab
+		final List<String> columns = new ArrayList<>();
+		/** a box that opens / closes but is OPEN at the start (Sir, 1 Jan 2027: the first box, e.g. Customer; the icon closes it too) */
+		boolean startOpen;
+
+		LayoutGroup(int tabNo, String title, boolean collapsible, String[] peek, boolean table) {
+			this.tabNo = tabNo;
+			this.title = title;
+			this.collapsible = collapsible;
+			this.peek = peek;
+			this.table = table;
+		}
+
+		/** column names of the fields in this box, in their order */
+		public List<String> getColumns() {
+			return columns;
+		}
+	}
+
+	/** see {@link LescoTestingPage#newLayout(int)} */
+	public static final class NewLayout {
+		final int windowId;
+		int columns = 6;
+		final List<LayoutGroup> groups = new ArrayList<>();
+		final Map<Integer, LayoutGroup> tables = new HashMap<>();
+		final java.util.Set<String> wide = new java.util.HashSet<>();
+		final java.util.Set<String> hidden = new java.util.HashSet<>();
+		final java.util.Set<Integer> bars = new java.util.HashSet<>();
+		final java.util.Set<Integer> lines = new java.util.HashSet<>();
+		final Map<Integer, LayoutGroup> autoGroups = new HashMap<>();
+		final Map<Integer, LayoutGroup> autoTables = new HashMap<>();
+		String[] titles = new String[0];
+		boolean compact;
+
+		NewLayout(int windowId) {
+			this.windowId = windowId;
+		}
+
+		/** fields per row in the boxes (default 6) */
+		public NewLayout columns(int n) {
+			columns = Math.max(1, Math.min(n, 8));
+			return this;
+		}
+
+		/**
+		 * a box of fields of tab tabNo (0 = first tab)
+		 * @param collapsible false = always open; true = closed at the start
+		 * @param peek title of the closed box: pairs text, column name (e.g. "Tariff", "TARIFF"); null = none
+		 */
+		public NewLayout group(int tabNo, String title, boolean collapsible, String[] peek, String... columnNames) {
+			LayoutGroup g = new LayoutGroup(tabNo, title, collapsible, peek, false);
+			for (String c : columnNames)
+				g.columns.add(c.toUpperCase());
+			groups.add(g);
+			return this;
+		}
+
+		/**
+		 * a box of fields that is OPEN at the start but can be closed (title click or the "show / hide all boxes" icon), e.g. the first box
+		 * Customer (Sir, 1 Jan 2027)
+		 */
+		public NewLayout openGroup(int tabNo, String title, String[] peek, String... columnNames) {
+			group(tabNo, title, true, peek, columnNames);
+			groups.get(groups.size() - 1).startOpen = true;
+			return this;
+		}
+
+		/** fields that take two places of a row (long values, e.g. Name, Address) */
+		public NewLayout wide(String... columnNames) {
+			for (String c : columnNames)
+				wide.add(c.toUpperCase());
+			return this;
+		}
+
+		/** fields not shown on this page (e.g. the record ID), in every tab of the window; the field still works in the background */
+		public NewLayout hide(String... columnNames) {
+			for (String c : columnNames)
+				hidden.add(c.toUpperCase());
+			return this;
+		}
+
+		/** fields and buttons of tab tabNo in one line (e.g. Find Customer: Customer ID, Reference No, Details, Reset) */
+		public NewLayout line(int tabNo) {
+			lines.add(tabNo);
+			return this;
+		}
+
+		/** true = the fields and buttons of the tab stand in one line */
+		public boolean isLine(int tabNo) {
+			return lines.contains(tabNo);
+		}
+
+		/** the table of tab tabNo in a box that is closed at the start; its closed title shows the number of rows ("2 meters") */
+		public NewLayout table(int tabNo, String title, String one, String many) {
+			tables.put(tabNo, new LayoutGroup(tabNo, title, true, new String[] { one, many }, true));
+			return this;
+		}
+
+		/** titles of the boxes the layout does not name, by tab (normal windows; a testing page has its own tab titles) */
+		/** the compact look approved by Sir 1 Jan 2027 (normal window only, see COMPACT_CSS) */
+		public NewLayout compact() {
+			compact = true;
+			return this;
+		}
+
+		public boolean isCompact() {
+			return compact;
+		}
+
+		public NewLayout titles(String... tabTitles) {
+			titles = tabTitles == null ? new String[0] : tabTitles.clone();
+			return this;
+		}
+
+		/** title of tab tabNo given by titles(), null = none */
+		public String title(int tabNo) {
+			return tabNo >= 0 && tabNo < titles.length ? titles[tabNo] : null;
+		}
+
+		/** true = the layout has a box that opens / closes (then the "show / hide all boxes" icon is useful) */
+		public boolean hasCollapsible() {
+			for (LayoutGroup g : groups) {
+				if (g.collapsible)
+					return true;
+			}
+			for (LayoutGroup g : tables.values()) {
+				if (g.collapsible)
+					return true;
+			}
+			return false;
+		}
+
+		/** the table of tab tabNo in a box that is always open (the main list of a queue window) */
+		public NewLayout openTable(int tabNo, String title) {
+			tables.put(tabNo, new LayoutGroup(tabNo, title, false, null, true));
+			return this;
+		}
+
+		/** the buttons of tab tabNo stay at the bottom of the screen while the user scrolls through the box */
+		public NewLayout bar(int tabNo) {
+			bars.add(tabNo);
+			return this;
+		}
+
+		public int getColumns() {
+			return columns;
+		}
+
+		/** boxes of fields of a tab, empty = the tab keeps the normal layout */
+		public List<LayoutGroup> groups(int tabNo) {
+			List<LayoutGroup> list = new ArrayList<>();
+			for (LayoutGroup g : groups) {
+				if (g.tabNo == tabNo)
+					list.add(g);
+			}
+			return list;
+		}
+
+		public boolean isWide(String columnName) {
+			return columnName != null && wide.contains(columnName.toUpperCase());
+		}
+
+		/** true = the field of this column is not shown on this page in any tab (it stays in the hidden normal form, still loaded) */
+		public boolean isHidden(String columnName) {
+			return columnName != null && hidden.contains(columnName.toUpperCase());
+		}
+
+		/** box of the table of a tab, null = none */
+		public LayoutGroup tableGroup(int tabNo) {
+			return tables.get(tabNo);
+		}
+
+		/** box of the table of a tab; a table the layout does not name: an open box titled with the tab title */
+		public LayoutGroup tableGroup(int tabNo, String title) {
+			LayoutGroup g = tables.get(tabNo);
+			return g != null ? g : autoTables.computeIfAbsent(tabNo, n -> new LayoutGroup(n, title == null ? "" : title, false, null, true));
+		}
+
+		/** one open box with all fields of a form tab the layout does not name (same box object every time: see groupBox) */
+		public LayoutGroup autoGroup(int tabNo, String title) {
+			return autoGroups.computeIfAbsent(tabNo, n -> new LayoutGroup(n, title == null ? "" : title, false, null, false));
+		}
+
+		public boolean isBar(int tabNo) {
+			return bars.contains(tabNo);
+		}
+	}
+
+	/** a box of the new layout on the page: title line (click = open / close) and body (the fields or the table) */
+	public static final class GroupBox {
+		final LayoutGroup spec;
+		final GridTab tab;
+		final Div root = new Div();
+		final Div head = new Div();
+		final Div body = new Div();
+		final Label peekLabel;
+		LayoutHost host;
+		boolean open;
+
+		GroupBox(GridTab tab, LayoutGroup spec) {
+			this.tab = tab;
+			this.spec = spec;
+			root.setSclass("lesco-nl-grp");
+			head.setSclass("lesco-nl-ghead");
+			Label title = new Label(spec.title);
+			title.setSclass("lesco-nl-gtitle");
+			head.appendChild(title);
+			if (spec.collapsible) {
+				peekLabel = new Label("");
+				peekLabel.setSclass("lesco-nl-peek");
+				head.appendChild(peekLabel);
+				Label hint = new Label("click to open / close");
+				hint.setSclass("lesco-nl-hint");
+				head.appendChild(hint);
+				LayoutUtils.addSclass("lesco-nl-click", head);
+				head.addEventListener(Events.ON_CLICK, e -> {
+					setOpen(!open);
+					if (host != null)
+						host.sync();
+				});
+				setOpen(spec.startOpen);
+			} else {
+				peekLabel = null;
+				open = true;
+			}
+			body.setSclass("lesco-nl-gbody");
+			root.appendChild(head);
+			root.appendChild(body);
+		}
+
+		/** the box on the page */
+		public Div root() {
+			return root;
+		}
+
+		/** the place of the fields / the table */
+		public Div body() {
+			return body;
+		}
+
+		void setOpen(boolean o) {
+			open = o;
+			if (o)
+				LayoutUtils.removeSclass("lesco-nl-closed", root);
+			else
+				LayoutUtils.addSclass("lesco-nl-closed", root);
+		}
+
+		/** title of the closed box: the values named in the layout, or the number of rows of the table */
+		void refreshPeek() {
+			if (peekLabel == null || spec.peek == null)
+				return;
+			String text = "";
+			if (spec.table) {
+				int n = tab != null && tab.isOpen() ? tab.getRowCount() : 0;
+				text = n == 1 ? "1 " + spec.peek[0] : n + " " + spec.peek[1];
+			} else if (tab != null && tab.getRowCount() > 0) {
+				StringBuilder sb = new StringBuilder();
+				for (int i = 0; i + 1 < spec.peek.length; i += 2) {
+					Object v = tab.getValue(spec.peek[i + 1]);
+					String value = v instanceof java.sql.Timestamp
+							? org.compiere.util.DisplayType.getDateFormat(org.compiere.util.DisplayType.Date).format(v)
+							: v == null ? "" : v.toString().trim();
+					if (value.isEmpty())
+						continue;
+					if (sb.length() > 0)
+						sb.append("  \u00B7  ");
+					sb.append(spec.peek[i].isEmpty() ? value : spec.peek[i] + " " + value);
+				}
+				text = sb.toString();
+			}
+			if (!text.equals(peekLabel.getValue()))
+				peekLabel.setValue(text);
+		}
+	}
+
+	/**
+	 * new layout of the box that shows this tab (testing page), or of the normal window (e.g. Customer Services Panel from the menu, see
+	 * {@link #realLayout}); null = the tab keeps the normal layout
+	 */
+	public static NewLayout newLayout(GridTab tab) {
+		if (tab == null)
+			return null;
+		EmbeddedWindow window = embedded(tab.getWindowNo());
+		if (window != null) {
+			if (window.section == null || window.page == null)
+				return null;
+			return window.page.layouts.get(tab.getAD_Window_ID());
+		}
+		return realLayout(tab.getAD_Window_ID());
+	}
+
+	// ----- the new layout in the normal window (user 1 Jan 2027, after all CS testing boxes were OK: "also do it on Customer Services
+	// Panel window"). Same layout as box 1 of the CS Testing Window; own switch, so the window and the testing page can be turned off apart.
+
+	/** AD_SysConfig switch of the new layout in the normal Customer Services Panel window: N = the old look (no row = Y) */
+	private static final String REAL_WINDOW_SWITCH = "LESCO_UI_CS_PANEL_NEW_LAYOUT";
+
+	/** new layouts of normal windows, by AD_Window_ID */
+	private static final Map<Integer, NewLayout> REAL_LAYOUTS = new HashMap<>(); // filled below the column lists (static order)
+
+	/** new layout of a normal window (not in a testing page), null = none or switched off */
+	public static NewLayout realLayout(int windowId) {
+		NewLayout l = REAL_LAYOUTS.get(windowId);
+		if (l == null || !org.compiere.model.MSysConfig.getBooleanValue(REAL_WINDOW_SWITCH, true, Env.getAD_Client_ID(Env.getCtx())))
+			return null;
+		return l;
+	}
+
+	/** customer detail columns (same in every CS window; CP-52 uses other names for 4 of them, a missing column is skipped) */
+	private static final String[] CUSTOMER_COLUMNS = { "CUSTOMER_NO", "CUSTOMERID", "REF_NO", "ReferenceNo", "Name", "PRESENT_OCCUPANT",
+			"PRESENTOCCUPANT", "OLD_REF_NO", "ADDRESS", "NIC", "OCCUPANT_CNIC", "NTN", "GST", "GOVT_DEPARTMENT" };
+	private static final String[] CONNECTION_COLUMNS = { "CONNECTION_DATE", "CONNECTIONDATE", "TARIFF", "LOAD", "Classification",
+			"RURAL_URBAN", "SEASON_STATUS", "NO_OF_MTR_SET", "NO_OF_ACS", "NO_OF_TVS", "SECURITY_AMOUNT", "BANK_GURANTEE", "ELECTRICITY_DUTY",
+			"IT_EXEMPTION" };
+	private static final String[] BILLING_COLUMNS = { "BILLING_MONTH", "READING_DATE", "UNIT_BILLED", "BILL_AMOUNT", "DUE_DATE",
+			"LAST_BILL_PAID", "AREAS_AGE", "UNPAID_DEBT", "DISPUTED_AMNT", "DETECTION_BILL", "INSTALMENT" };
+
+	static {
+		// Customer Services Panel (1000376): tabs 0 Find Customer (one line), 1 Customer Detail (3 boxes), 2 Meters (table, closed),
+		// 3 Transactions (buttons at the bottom of the screen)
+		// (Sir, 1 Jan 2027: the Customer box is open at the start but the show / hide all icon closes it too: customerCloses = true)
+		REAL_LAYOUTS.put(1000376, customerBoxes(new NewLayout(1000376), 1, true).line(0).table(2, "Meters", "meter", "meters").bar(3)
+				.compact()); // Sir 1 Jan 2027: compact look (COMPACT_DEMO.html), this window first
+		// user 1 Jan 2027, after the panel was OK: "now also do for all windows of customer services panel" = the windows its buttons,
+		// the queue and the finalized list open; same layout as their boxes in the CS Testing Window (box titles = the tab titles used there)
+		realTransaction(1000127, 2, "Due Date Extension History", new String[] { "Date", "TRANSACTION_DATE", "Month", "BILL_MONTH" }, 5,
+				"Customer Detail", "Meter Detail", "Due Date Extension History", "Due Date Extension", "User", "Actions");
+		realTransaction(1000409, 3, "Instalment History", new String[] { "Date", "TRANSACTION_DATE", "Balance", "BALANCE_AMOUNT" }, 6,
+				"Customer Detail", "Meter Detail", "Heading", "Instalment History", "Bill Instalment", "User", "Actions");
+		realTransaction(1000414, 3, "Instalment History", new String[] { "Date", "TRANSACTION_DATE", "Balance", "BALANCE_AMOUNT" }, 5,
+				"Customer Detail", "Meter Detail", "Heading", "Instalment History", "Withdraw Instalment", "Actions");
+		realTransaction(1000385, 3, "PTV Fee Adjustment History", new String[] { "Date", "TRANSACTION_DATE", "Amount", "Amount" }, 6,
+				"Customer Detail", "Meter Detail", "Heading", "PTV Fee Adjustment History", "PTV Fee Adjustment", "User", "Actions");
+		realTransaction(1000422, 2, "WAPDA Employee Detail", new String[] { "EPF No.", "EPF_NO", "", "Name" }, 4,
+				"Customer Detail", "Meter Detail", "WAPDA Employee Detail", "WE Free Supply", "Actions");
+		realTransaction(1000403, 3, "Withdraw LPS History", new String[] { "Date", "TRANSACTION_DATE", "LPS", "LPS" }, 5,
+				"Customer Detail", "Meter Detail", "Heading", "Withdraw LPS History", "Withdraw LPS", "Actions");
+		realTransaction(1001173, -1, null, null, 3, "Customer Detail", "Meter Detail", "MDI Detail", "Actions");
+		realTransaction(1001175, -1, null, null, 3, "Customer Detail", "Meter Detail", "MDI Detail", "Actions"); // Change MDI History (view)
+		realCp52(1000731); // CP-52
+		realCp52(1000743); // CP-52 (view)
+		realQueue(1000393, "Transactions", "Filter", "Transactions", "Actions"); // Customer Services Queue
+		realQueue(1000420, "Finalized Transactions", "Filter", "Finalized Transactions", "Actions"); // Finalized CS Transactions
+		realQueue(1000885, "Documents", "Filter", "Documents", "Actions"); // Domestic Relief Control Panel
+	}
+
+	/**
+	 * a transaction window (Due Date Extension, Bill Installment, ...): customer boxes (tab 0), Meter Detail closed (tab 1), the history
+	 * closed (its date in the title), the transaction itself one open box, Submit at the bottom of the screen
+	 */
+	private static void realTransaction(int windowId, int historyTab, String historyTitle, String[] historyPeek, int buttonTab,
+			String... tabTitles) {
+		NewLayout l = customerBoxes(new NewLayout(windowId), 0).titles(tabTitles)
+				.group(1, "Meter Detail", true, new String[] { "Meter", "METERNUMBER", "", "METER_STATUS" });
+		if (historyTab >= 0)
+			l.group(historyTab, historyTitle, true, historyPeek);
+		REAL_LAYOUTS.put(windowId, l.bar(buttonTab).line(buttonTab));
+	}
+
+	/** CP-52 and CP-52 (view): same 10 tabs */
+	private static void realCp52(int windowId) {
+		REAL_LAYOUTS.put(windowId, customerBoxes(new NewLayout(windowId), 0)
+				.titles("Customer Details", "Meters Information", "Consumption History", "Adjustment Category", "For WAPDA Employee",
+						"Current Meter Info", "Total Units", "Subsidies Adjustments", "Pre-approval", "Actions")
+				.group(1, "Meters Information", true, new String[] { "Meter", "METERNUMBER", "", "MeterStatus" })
+				.group(2, "Consumption History", true, new String[] { "Month", "MONTH", "Units", "UNITS" })
+				.group(4, "For WAPDA Employee", true, new String[] { "Total Amount", "TOTAL_AMOUNT" })
+				.bar(9));
+	}
+
+	/** a queue window: filter in one line, the list in an open box, the buttons at the bottom of the screen */
+	private static void realQueue(int windowId, String listTitle, String... tabTitles) {
+		REAL_LAYOUTS.put(windowId, new NewLayout(windowId).titles(tabTitles).line(0).openTable(1, listTitle).bar(2));
+	}
+
+	/**
+	 * the customer detail of tab tabNo in 3 boxes (design approved by Sir): Customer always open; Connection and Tariff / Billing closed with
+	 * their key values in the title; 6 fields per row, Name and Address double width; the record ID and the heading line of a history hidden
+	 */
+	protected static NewLayout customerBoxes(NewLayout l, int tabNo) {
+		return customerBoxes(l, tabNo, false);
+	}
+
+	/**
+	 * @param customerCloses true = the Customer box is open at the start but closes too (title click / "show / hide all boxes" icon), its
+	 *            closed title shows Customer ID and Name (Sir, 1 Jan 2027; first in the Customer Services Panel window)
+	 */
+	protected static NewLayout customerBoxes(NewLayout l, int tabNo, boolean customerCloses) {
+		l.columns(6);
+		if (customerCloses)
+			l.openGroup(tabNo, "Customer", new String[] { "Customer ID", "CUSTOMER_NO", "", "Name" }, CUSTOMER_COLUMNS);
+		else
+			l.group(tabNo, "Customer", false, null, CUSTOMER_COLUMNS);
+		return l
+				.group(tabNo, "Connection and Tariff", true, new String[] { "Tariff", "TARIFF", "Load", "LOAD", "", "Classification" },
+						CONNECTION_COLUMNS)
+				.group(tabNo, "Billing", true, new String[] { "Bill", "BILL_AMOUNT", "Due", "DUE_DATE", "Unpaid", "UNPAID_DEBT" },
+						BILLING_COLUMNS)
+				.wide("Name", "ADDRESS")
+				.hide("CS_PANELFILTER_ID", "HEADINGFIELD");
+	}
+
+	/** host of the boxes of a window: its testing-page box, or the normal window (made when asked with create) */
+	private static LayoutHost host(int windowNo, boolean create) {
+		EmbeddedWindow embedded = embedded(windowNo);
+		if (embedded != null)
+			return embedded.section == null ? null : embedded.section.host;
+		ADWindow window = windowNo > 0 && SessionManager.getAppDesktop() != null ? ADWindow.get(windowNo) : null;
+		if (window == null || window.getADWindowContent() == null)
+			return null;
+		Component c = window.getADWindowContent().getComponent();
+		if (c == null)
+			return null;
+		LayoutHost host = (LayoutHost) c.getAttribute(REAL_HOST_ATTR);
+		if (host == null && create) {
+			host = new LayoutHost();
+			host.allButton = window.getADWindowContent().getToolbar().getLescoAllBoxesButton();
+			c.setAttribute(REAL_HOST_ATTR, host);
+		}
+		return host;
+	}
+
+	private static final String REAL_HOST_ATTR = "lesco.newlayout.host";
+
+	/** toolbar icon "show / hide all boxes" of a normal window with the new layout (ADWindowToolbar) */
+	public static void toggleAllBoxes(int windowNo) {
+		LayoutHost host = host(windowNo, false);
+		if (host != null)
+			host.toggleAll();
+	}
+
+	/** true = the toolbar of this normal window shows the "show / hide all boxes" icon (Consolidated View with the new layout) */
+	public static boolean showAllBoxesButton(int windowNo, int windowId) {
+		NewLayout l = embedded(windowNo) == null ? realLayout(windowId) : null;
+		return l != null && l.hasCollapsible(); // a queue window has no box that closes: no icon
+	}
+
+	/**
+	 * a tab of a normal window with the new layout is built (ADTabpanel): the window gets the class lesco-nlw and the grid the CSS of the new
+	 * layout for normal windows (the testing page has its own CSS)
+	 * @return the CSS to add to the tab, null = none (testing page)
+	 */
+	public static org.zkoss.zul.Style realWindowStyle(GridTab tab) {
+		if (tab == null || embedded(tab.getWindowNo()) != null)
+			return null;
+		ADWindow window = ADWindow.get(tab.getWindowNo());
+		if (window != null && window.getADWindowContent() != null && window.getADWindowContent().getComponent() != null)
+		{
+			HtmlBasedComponent w = window.getADWindowContent().getComponent();
+			LayoutUtils.addSclass("lesco-nlw", w);
+			// compact look (Sir 1 Jan 2027) when the window's layout asks for it and its switch is not N
+			NewLayout l = realLayout(tab.getAD_Window_ID());
+			if (l != null && l.isCompact()
+					&& org.compiere.model.MSysConfig.getBooleanValue(COMPACT_SWITCH, true, Env.getAD_Client_ID(Env.getCtx())))
+				LayoutUtils.addSclass("lesco-nlw-compact", w);
+			else
+				LayoutUtils.removeSclass("lesco-nlw-compact", w);
+		}
+		org.zkoss.zul.Style style = new org.zkoss.zul.Style();
+		style.setContent(REAL_CSS);
+		return style;
+	}
+
+	/** title of a box without a name: the testing page's tab title, else the tab name */
+	public static String layoutTitle(GridTab tab) {
+		String t = tabTitle(tab);
+		if (t == null && tab != null) {
+			NewLayout l = newLayout(tab);
+			t = l == null ? null : l.title(tab.getTabNo());
+		}
+		return t != null ? t : tab == null ? "" : tab.getName();
+	}
+
+	/** makes a box of the new layout for a tab (ADTabpanel: fields, DetailPane: table) and registers it with its page box / window */
+	public static GroupBox groupBox(GridTab tab, LayoutGroup spec) {
+		GroupBox box = new GroupBox(tab, spec);
+		// compact look: the "click to open / close" text is hidden, the title says it on mouse-over instead
+		NewLayout layout = newLayout(tab);
+		if (spec.collapsible && layout != null && layout.isCompact())
+			box.head.setTooltiptext("click to open / close");
+		LayoutHost host = host(tab.getWindowNo(), true);
+		if (host != null) {
+			box.host = host;
+			// a box built again (the tab's view was built again) replaces its old one; boxes not yet on the page are kept
+			host.groups.removeIf(g -> g.tab == tab && g.spec == spec);
+			host.groups.add(box);
+			host.sync();
+		}
+		box.refreshPeek();
+		return box;
+	}
+
+	/** the titles of the closed boxes of the window show its values now (called when its data changed); never throws */
+	public static void refreshPeeks(int windowNo) {
+		try {
+			LayoutHost host = host(windowNo, false);
+			if (host == null || host.groups.isEmpty())
+				return;
+			for (GroupBox g : host.groups)
+				g.refreshPeek();
+		} catch (RuntimeException e) {
+			log.log(Level.WARNING, "New layout: box titles not refreshed", e);
+		}
 	}
 
 	/** title of a tab in a testing page, null = the tab is in a normal window */

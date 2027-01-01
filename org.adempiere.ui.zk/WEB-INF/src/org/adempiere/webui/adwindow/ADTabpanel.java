@@ -1121,6 +1121,9 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
         {
             return;
         }
+        // UI plan (Sir, 1 Jan 2027): the closed named boxes of a testing-page box show the new values in their title
+        if (lescoNlGroupsBuilt)
+        	LescoTestingPage.refreshPeeks(gridTab.getWindowNo());
 
         //css animation for slide
         if (form.getSclass() != null && form.getSclass().contains(SLIDE_RIGHT_OUT_CSS)) {
@@ -3237,6 +3240,69 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		}
 	}
 
+	/** UI plan (Sir, 1 Jan 2027): true = this tab's fields stand in named boxes of the new layout (their closed titles show values) */
+	private boolean lescoNlGroupsBuilt;
+
+	/**
+	 * UI plan (Sir, 1 Jan 2027): the fields of this tab in the named boxes of the new layout (LescoTestingPage.newLayout), label above
+	 * the box, several per row. The same field components are moved (as by appendConsolidatedFieldToContainer for the normal grid), so
+	 * everything works as before; a field not named in a box goes at the end of the last box, so no field is ever lost.
+	 */
+	private void lescoBuildGroups(LescoTestingPage.NewLayout layout, List<LescoTestingPage.LayoutGroup> groups, Div grid,
+			List<Object[]> units) {
+		LayoutUtils.addSclass("lesco-nl-host", grid);
+		boolean oldTop = lescoSectionLabelTop, oldRight = lescoSectionLabelRight;
+		lescoSectionLabelTop = true;
+		lescoSectionLabelRight = false;
+		try {
+			// the fields that can be shown, by column name, in AD order
+			Map<String, WEditor> byColumn = new java.util.LinkedHashMap<String, WEditor>();
+			for (WEditor e : editors) {
+				GridField f = e.getGridField();
+				if (f == null || !f.isDisplayed() || f.isHeading() || f.isToolbarButton() || layout.isHidden(f.getColumnName()))
+					continue; // a hidden column (e.g. CS_PANELFILTER_ID) stays in the hidden normal form: not shown, still works
+				Component c = e.getComponent();
+				if (c == null || c.getParent() == null)
+					continue;
+				byColumn.put(f.getColumnName().toUpperCase(), e);
+			}
+			Div lastBody = null;
+			for (LescoTestingPage.LayoutGroup g : groups) {
+				LescoTestingPage.GroupBox box = LescoTestingPage.groupBox(gridTab, g);
+				Div body = box.body();
+				LayoutUtils.addSclass("lesco-nl-fields", body);
+				body.setStyle("display: grid; grid-template-columns: repeat(" + layout.getColumns() + ", minmax(0, 1fr)); gap: 8px 12px;");
+				Div[] buttonRow = {null};
+				for (String column : g.getColumns()) {
+					WEditor e = byColumn.remove(column);
+					if (e != null)
+						lescoNlAppend(layout, e, body, units, buttonRow);
+				}
+				grid.appendChild(box.root());
+				lastBody = body;
+			}
+			if (lastBody != null) {
+				Div[] buttonRow = {null};
+				for (WEditor e : byColumn.values())
+					lescoNlAppend(layout, e, lastBody, units, buttonRow);
+			}
+			lescoNlGroupsBuilt = true;
+		} finally {
+			lescoSectionLabelTop = oldTop;
+			lescoSectionLabelRight = oldRight;
+		}
+		LescoTestingPage.refreshPeeks(gridTab.getWindowNo());
+	}
+
+	/** UI plan: one field into a named box; a wide field (Name, Address) takes two places of the row */
+	private void lescoNlAppend(LescoTestingPage.NewLayout layout, WEditor editor, Div body, List<Object[]> units, Div[] buttonRow) {
+		int before = body.getChildren().size();
+		appendConsolidatedFieldToContainer(editor, body, units, buttonRow);
+		if (layout.isWide(editor.getGridField().getColumnName()) && body.getChildren().size() > before
+				&& body.getLastChild() instanceof HtmlBasedComponent)
+			LayoutUtils.addSclass("lesco-nl-wide", (HtmlBasedComponent) body.getLastChild());
+	}
+
 	/** 2026-07-06
 	 * Ahmad Raza: Rebuilds this tab's Single Row Layout form into a compact 3-column CSS grid
 	 * for Consolidated View. The normal ZK {@link #form} Grid is hidden (not destroyed), so
@@ -3492,6 +3558,36 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 				+ "flex-basis: 100% !important; max-width: 100% !important; } }");
 		grid.appendChild(compactStyle);
 
+		// UI plan (Sir, 1 Jan 2027): a tab of a testing-page box with the new layout -> its fields go into named boxes, or its
+		// buttons stay at the bottom of the screen (LescoTestingPage.newLayout); every other tab / window: null = unchanged
+		LescoTestingPage.NewLayout lescoNl = LescoTestingPage.newLayout(gridTab);
+		List<LescoTestingPage.LayoutGroup> lescoNlGroups = lescoNl == null ? null : lescoNl.groups(gridTab.getTabNo());
+		if (lescoNlGroups != null && lescoNlGroups.isEmpty())
+			lescoNlGroups = null;
+		if (lescoNl != null && lescoNl.isBar(gridTab.getTabNo()))
+			LayoutUtils.addSclass("lesco-nl-bar", grid);
+		if (lescoNl != null && lescoNl.isLine(gridTab.getTabNo()))
+			LayoutUtils.addSclass("lesco-nl-line", grid); // fields and buttons in one line (CSS of the testing page)
+		if (lescoNl != null) {
+			// normal window (e.g. Customer Services Panel from the menu): the CSS of the new layout (the testing page has its own)
+			org.zkoss.zul.Style lescoNlStyle = LescoTestingPage.realWindowStyle(gridTab);
+			if (lescoNlStyle != null)
+				grid.appendChild(lescoNlStyle);
+			int shown = 0;
+			for (WEditor e : editors) {
+				GridField f = e.getGridField();
+				if (f != null && f.isDisplayed() && !f.isHeading() && !f.isToolbarButton() && !lescoNl.isHidden(f.getColumnName()))
+					shown++;
+			}
+			if (shown == 0) {
+				// a tab without a field to show (e.g. "User", or a heading tab whose heading field is hidden): no empty box
+				LayoutUtils.addSclass("lesco-nl-empty", grid);
+				lescoNlGroups = null;
+			} else if (lescoNlGroups == null && !lescoNl.isBar(gridTab.getTabNo()) && !lescoNl.isLine(gridTab.getTabNo()))
+				// a form tab the layout does not name: all its fields in one open box titled with the tab title
+				lescoNlGroups = java.util.Collections.singletonList(lescoNl.autoGroup(gridTab.getTabNo(), LescoTestingPage.layoutTitle(gridTab)));
+		}
+
 		List<Object[]> units = new ArrayList<Object[]>();
 		// Tracks the current row of consecutive Button fields (passed as single-element
 		// array so it can be updated inside appendConsolidatedFieldToContainer).
@@ -3519,9 +3615,15 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		boolean groupSubTitles = isLescoTabTitleWindow();
 		String lastFieldGroup = null;
 		try {
+			if (lescoNlGroups != null)
+				lescoBuildGroups(lescoNl, lescoNlGroups, grid, units);
+			else
 			for (WEditor editor : new ArrayList<WEditor>(editors)) {
 				GridField field = editor.getGridField();
 				if (field == null || !field.isDisplayed() || field.isHeading() || field.isToolbarButton())
+					continue;
+				// UI plan: a column hidden by the new layout (e.g. CS_PANELFILTER_ID) stays in the hidden normal form
+				if (lescoNl != null && lescoNl.isHidden(field.getColumnName()))
 					continue;
 				Component comp = editor.getComponent();
 				if (comp == null || comp.getParent() == null)
@@ -3745,6 +3847,7 @@ DataStatusListener, IADTabpanel, IdSpace, IFieldEditorContainer
 		consolidatedUnits = null;
 		consolidatedGrid.detach();
 		consolidatedGrid = null;
+		lescoNlGroupsBuilt = false; // UI plan: the named boxes went with the grid
 
 		if (form != null) {
 			form.setVisible(true);

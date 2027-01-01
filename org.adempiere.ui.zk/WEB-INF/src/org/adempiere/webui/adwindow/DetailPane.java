@@ -500,8 +500,13 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					Div customTablePlaceholder = new Div();
 					// LESCO UI 19: marks the table box for the browser check (lescoCheckTablesInBrowser)
 					customTablePlaceholder.setClientAttribute(LESCO_TABLE_BOX_ATTR, "1");
+					// UI plan (Sir, 1 Jan 2027): a table of a testing-page box with the new layout stands in its own box that opens /
+					// closes (its title is in that box); null = unchanged
+					LescoTestingPage.NewLayout lescoNl = LescoTestingPage.newLayout(customTableGridTab);
+					LescoTestingPage.LayoutGroup lescoNlTable = lescoNl == null ? null
+							: lescoNl.tableGroup(customTableGridTab.getTabNo(), LescoTestingPage.layoutTitle(customTableGridTab));
 					// LESCO testing page: title of the tab over the table (drawn by the CSS of the page)
-					if (LescoTestingPage.tabTitle(customTableGridTab) != null)
+					if (lescoNlTable == null && LescoTestingPage.tabTitle(customTableGridTab) != null)
 						customTablePlaceholder.setClientAttribute("data-lesco-title", LescoTestingPage.tabTitle(customTableGridTab));
 					if (LescoTestingPage.tabNote(customTableGridTab) != null)
 						customTablePlaceholder.setClientAttribute("data-lesco-note", LescoTestingPage.tabNote(customTableGridTab));
@@ -530,6 +535,12 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 							customTablePlaceholder.setSclass("lesco-cv-fillbox");
 						}
 					}
+					if (lescoNlTable != null) {
+						LescoTestingPage.GroupBox lescoNlBox = LescoTestingPage.groupBox(customTableGridTab, lescoNlTable);
+						LayoutUtils.addSclass("lesco-nl-tbl", customTablePlaceholder);
+						lescoNlBox.body().appendChild(customTablePlaceholder);
+						consolidatedLayout.appendChild(lescoNlBox.root());
+					} else
 					consolidatedLayout.appendChild(customTablePlaceholder);
 					// Register for batch build — fired in a single echo event after the loop
 					pendingMultiRowBuilds.add(new Object[]{customTablePlaceholder, customTableGridTab});
@@ -659,6 +670,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 										if (!lescoShowTableBox(placeholder, gt))
 											continue;
 										placeholder.appendChild(buildConsolidatedCustomTable(gt));
+										LescoTestingPage.refreshPeeks(gt.getWindowNo()); // UI plan: "2 meters" in the closed box title
 									} catch (RuntimeException ex) {
 										lescoLog.log(java.util.logging.Level.SEVERE,
 												"LESCO UI 19 table build failed for " + gt.getName(), ex);
@@ -1571,6 +1583,7 @@ public class DetailPane extends Panel implements EventListener<Event>, IdSpace {
 					if (rebuilt instanceof Div)
 						((Div) rebuilt).setClientAttribute("data-lesco-reset", "1");
 					placeholder.appendChild(rebuilt);
+					LescoTestingPage.refreshPeeks(gt.getWindowNo()); // UI plan: "2 meters" in the closed box title
 				}
 			}
 		};

@@ -119,6 +119,8 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
     private ToolBarButton btnDetailToggle;
     /** LESCO UI 5: "Open in New Browser Tab" button next to fViewMode (Window UI Customization switch) **/
     private ToolBarButton btnLescoNewTab;
+    /** UI plan (1 Jan 2027): "show / hide all boxes" of the new box layout (LescoTestingPage.realLayout) */
+    private ToolBarButton btnLescoAllBoxes;
 	private MUserQuery[] userQueries;
 	private MUserQuery selectedUserQuery;
 
@@ -459,6 +461,20 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
     		        		windowContent.onLescoOpenInNewTab();
     		        });
     		        this.appendChild(btnLescoNewTab);
+    		        // UI plan (Sir, 1 Jan 2027): "show / hide all boxes" of a window with the new box layout (e.g. Customer Services
+    		        // Panel), shown in Consolidated View only (see setConsolidatedViewActive); the arrows are drawn by the layout's CSS
+    		        btnLescoAllBoxes = new ToolBarButton("");
+    		        btnLescoAllBoxes.setName(BTNPREFIX + "LescoAllBoxes");
+    		        btnLescoAllBoxes.setId(btnLescoAllBoxes.getName());
+    		        LayoutUtils.addSclass("toolbar-button", btnLescoAllBoxes);
+    		        LayoutUtils.addSclass("lesco-nlw-all", btnLescoAllBoxes);
+    		        btnLescoAllBoxes.setTooltiptext("Show all boxes");
+    		        btnLescoAllBoxes.setVisible(false);
+    		        btnLescoAllBoxes.addEventListener(Events.ON_CLICK, evt -> {
+    		        	if (windowContent != null)
+    		        		LescoTestingPage.toggleAllBoxes(windowContent.getWindowNo());
+    		        });
+    		        this.appendChild(btnLescoAllBoxes);
         		}
         	}
         }
@@ -1277,6 +1293,11 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
 		readOnlyLogic();
 	}
 
+	/** UI plan (1 Jan 2027): the "show / hide all boxes" icon (LescoTestingPage keeps its arrows and tooltip up to date) */
+	public ToolBarButton getLescoAllBoxesButton() {
+		return btnLescoAllBoxes;
+	}
+
 	/** LESCO UI 5: "Open in New Browser Tab" visible only with the view dropdown and the switch = Yes for the window */
 	private void updateLescoNewTabButton() {
 		if (btnLescoNewTab != null)
@@ -1675,6 +1696,13 @@ public class ADWindowToolbar extends ToolBar implements EventListener<Event>
 		// Hide Detail Record toggle button in Consolidated View
 		if (btnDetailToggle != null)
 			btnDetailToggle.setVisible(!active && btnDetailToggle.getAttribute("detail.pane.exists") != null);
+		// UI plan: the "show / hide all boxes" icon only in Consolidated View of a window with the new box layout
+		if (btnLescoAllBoxes != null) {
+			boolean show = false;
+			if (active && windowContent != null && windowContent.getGridWindow() != null)
+				show = LescoTestingPage.showAllBoxesButton(windowContent.getWindowNo(), windowContent.getGridWindow().getAD_Window_ID());
+			btnLescoAllBoxes.setVisible(show);
+		}
 		for (ToolBarButton btn : buttons.values()) {
 			if (active) {
 				btn.setAttribute("pre.consolidated.visible", btn.isVisible());
