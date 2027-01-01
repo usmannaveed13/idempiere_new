@@ -14,6 +14,10 @@ import org.compiere.util.CLogger;
 import org.compiere.util.DisplayType;
 
 import com.lesco.displaytype.LescoDisplayTypeFactory;
+import com.lesco.webui.editor.LescoButtonLock;
+import com.lesco.webui.editor.LescoCnicEditor;
+import com.lesco.webui.editor.LescoProcessButtonEditor;
+import com.lesco.webui.editor.LescoDigitsEditor;
 import com.lesco.webui.editor.LescoEnterKey;
 import com.lesco.webui.editor.LescoSearchDropdown;
 import com.lesco.webui.editor.LescoTrimStringEditor;
@@ -65,6 +69,9 @@ public class LescoEditorFactory implements IEditorFactory {
 		if (gridField != null && !tableEditor && gridField.getDisplayType() == DisplayType.Button
 				&& WBillInstalmentSubmitEditor.accepts(gridField))
 			return new WBillInstalmentSubmitEditor(gridField, tableEditor, editorConfiguration);
+		// UI 35 (plan B4): every other form process button of a LESCO window: no second run while the first is not finished
+		if (gridField != null && gridField.getDisplayType() == DisplayType.Button && LescoButtonLock.accepts(gridField, tableEditor))
+			return new LescoProcessButtonEditor(gridField, tableEditor, editorConfiguration);
 		// Customer Services Queue / Finalized filter, Batch: show the batch number as stored ("01"), in order; value = key
 		if (gridField != null && isBatchFilter(gridField)) {
 			List<WPart1DropdownEditor.Item> items = ReferenceTypeParts.rawTableItems(gridField);
@@ -77,7 +84,12 @@ public class LescoEditorFactory implements IEditorFactory {
 				|| gridField.getDisplayType() == LescoDisplayTypeFactory.UNSIGNED_NUM_NEW))
 			return withEnter(LescoTrimStringEditor.accepts(gridField, tableEditor)   // UI 32: Customer ID without edge spaces
 					? new LescoTrimStringEditor(gridField, tableEditor, editorConfiguration)
+					: LescoDigitsEditor.accepts(gridField, tableEditor)                 // UI 34: phone / cell / fax digits only
+					? new LescoDigitsEditor(gridField, tableEditor, editorConfiguration)
 					: new WStringEditor(gridField, tableEditor, editorConfiguration), tableEditor);
+		// UI 33 (plan B3): CNIC text fields (AD VFormat 00000-0000000-0): dashes while typing / pasting, as in Compiere
+		if (LescoCnicEditor.accepts(gridField, tableEditor))
+			return new LescoCnicEditor(gridField, tableEditor, editorConfiguration);
 		// UI plan A2 (UI 29): Table / Table Direct / List fields of a form: iDempiere's own dropdown + search while typing
 		if (LescoSearchDropdown.accepts(gridField, tableEditor)) {
 			try {

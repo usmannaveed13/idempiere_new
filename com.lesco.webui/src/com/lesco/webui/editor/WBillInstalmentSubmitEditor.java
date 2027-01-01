@@ -103,6 +103,9 @@ public class WBillInstalmentSubmitEditor extends WButtonEditor {
 	@Override
 	public void onEvent(Event event) throws Exception {
 		if (Events.ON_CLICK.equals(event.getName())) {
+			// UI 35 (plan B4): the process of this window is still open / running -> this click does nothing (no save, no run)
+			if (!saving && LescoButtonLock.blocked(this))
+				return;
 			if (saving) // re-entry: never save again, let the core handle it
 			{
 				super.onEvent(event);
